@@ -13,6 +13,12 @@ Getestet am Gerät mit Firmware 4.70 (MS2036C/19).
 
 ```
 pip install -r requirements.txt
+python m2036c.py list
+```
+
+**Wichtig:** Die VISA-Adresse enthält die Seriennummer des Geräts. Die von `list` angezeigte Adresse in `m2036c.py` bei `DEFAULT_ADDRESS` eintragen (dort steht ein Platzhalter) oder jedes Mal `--addr "USB0::…"` angeben.
+
+```
 python m2036c.py idn
 python m2036c_gui.py
 ```

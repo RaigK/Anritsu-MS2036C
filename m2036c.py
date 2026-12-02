@@ -40,7 +40,10 @@ try:
 except ImportError:  # pragma: no cover
     sys.exit("PyVISA fehlt. Installieren mit:  pip install pyvisa")
 
-DEFAULT_ADDRESS = "USB0::0x0B5B::0xFFF9::1844062_1736_44::0::INSTR"
+# ANPASSEN: VISA-Adresse des eigenen Geraets eintragen. Sie enthaelt die Seriennummer
+# und wird mit "python m2036c.py list" angezeigt (Anritsu = 0x0B5B). Alternativ beim Aufruf
+# --addr "USB0::..." angeben oder in der Oberflaeche "Search" verwenden.
+DEFAULT_ADDRESS = "USB0::0x0B5B::0xFFF9::SERIENNUMMER::0::INSTR"
 
 
 class M2036C:
