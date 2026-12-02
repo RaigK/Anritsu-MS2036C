@@ -1,0 +1,3 @@
+pyvisa>=1.13
+pyside6>=6.5
+openpyxl>=3.1
