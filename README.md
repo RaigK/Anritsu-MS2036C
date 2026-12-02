@@ -1,36 +1,50 @@
-# Anritsu MS2036C – Fernsteuerung mit Python
+# Anritsu MS2036C – Remote Control with Python
 
-Fernsteuerung und Dateizugriff für den Anritsu MS2036C (VNA Master + Spectrum Analyzer) über USB mit PyVISA/SCPI.
-Getestet am Gerät mit Firmware 4.70 (MS2036C/19).
+Remote control and file access for the Anritsu MS2036C (VNA Master + Spectrum Analyzer) over USB, using PyVISA/SCPI.
+Tested on a real instrument with firmware 4.70 (MS2036C/19).
 
-- **`m2036c.py`**: Bibliothek und Kommandozeile (Modus wechseln, VNA- und Spektrum-Kurven lesen, Einstellungen setzen, Trace A/B/C, Bildschirmfoto, Dateien auflisten/herunterladen/löschen, automatisches Lesen mit Excel-Export).
-- **`m2036c_gui.py`**: Qt6-Oberfläche mit Gerätebegriffen (Center Freq, RBW, Max Hold→B …), Mehrfachspuren, Referenzspuren, 4 Markern, Auto Read und Excel-/CSV-Export.
-- **`test_*_live.py`**: automatische Tests am echten Gerät (stellen geänderte Einstellungen wieder her).
+- **`m2036c.py`**: library and command line tool (switch modes, read VNA and spectrum traces, change settings, Trace A/B/C control, screenshots, list/download/delete files, automatic repeated reads with Excel export).
+- **`m2036c_gui.py`**: Qt6 user interface using the instrument's own terms (Center Freq, RBW, Max Hold→B …), multiple traces, reference traces, 4 markers, Auto Read, Excel/CSV export, light and dark theme.
+- **`test_*_live.py`**: automated tests against a real instrument (they restore any settings they change).
 
-![Oberfläche](docs/spectrum_trace_abc.png)
+![User interface](docs/spectrum_trace_abc.png)
 
-## Schnellstart (Windows)
+## Quick start (Windows)
 
 ```
 pip install -r requirements.txt
 python m2036c.py list
 ```
 
-**Wichtig:** Die VISA-Adresse enthält die Seriennummer des Geräts. Die von `list` angezeigte Adresse in `m2036c.py` bei `DEFAULT_ADDRESS` eintragen (dort steht ein Platzhalter) oder jedes Mal `--addr "USB0::…"` angeben. Die Oberfläche sucht das Gerät beim ersten Start selbst und merkt sich die Adresse in `m2036c_gui.ini` (nicht im Repository).
+**Important:** the VISA address contains the instrument's serial number. Enter the address shown by `list` as `DEFAULT_ADDRESS` in `m2036c.py` (it holds a placeholder), or pass `--addr "USB0::…"` on every call. The GUI searches for the instrument on first start and remembers the address in `m2036c_gui.ini` (not part of the repository).
 
 ```
 python m2036c.py idn
 python m2036c_gui.py
 ```
 
-Dazu wird ein VISA-Treiber gebraucht (z. B. NI-VISA). Die ausführliche Anleitung mit allen Befehlen und dem Teststand steht in [ANLEITUNG.md](ANLEITUNG.md).
+A VISA driver is required (e.g. NI-VISA). The full guide with all commands and the test status is in [GUIDE.md](GUIDE.md) (German version: [ANLEITUNG.md](ANLEITUNG.md)).
 
-## Beispiele
+## Examples
 
 ```
 python m2036c.py mode MWVNA
 python m2036c.py vna --start 1e6 --stop 3e9 --points 201 --param S11 --xlsx s11.xlsx
-python m2036c.py spa --start 100e6 --stop 3e9 --rbw 100e3 --csv spektrum.csv
-python m2036c.py monitor --interval 5 --count 60 --traces 1,2 --sweep --xlsx verlauf.xlsx
-python m2036c.py screenshot bild.jpg
+python m2036c.py spa --start 100e6 --stop 3e9 --rbw 100e3 --csv spectrum.csv
+python m2036c.py monitor --interval 5 --count 60 --traces 1,2 --sweep --xlsx log.xlsx
+python m2036c.py screenshot screen.jpg
+```
+
+## Use as a library
+
+```python
+from m2036c import M2036C, write_xlsx
+
+with M2036C() as vna:
+    print(vna.idn())
+    vna.set_mode("MWVNA")
+    vna.vna_setup(start=1e6, stop=3e9, points=201, param="S11")
+    vna.single_sweep()
+    f, y = vna.vna_read()
+    write_xlsx("s11.xlsx", {"Tr1 S11": (f, y, "dB")})
 ```
