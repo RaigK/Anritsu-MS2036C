@@ -630,13 +630,19 @@ class MainWindow(QMainWindow):
         b_put.clicked.connect(self.upload_file)
         b_del = QPushButton("Delete")
         b_del.clicked.connect(self.delete_files)
+        b_show = QPushButton("Show in Chart")
+        b_show.setToolTip("Reads the selected measurement file (.spa) and shows its traces in the "
+                          "Measurement chart. Nothing changes on the instrument (also: double-click).")
+        b_show.clicked.connect(self.show_selected_file)
         b_load = QPushButton("Recall on Instrument (Setup/Measurement)")
+        b_load.setToolTip("Loads the file on the instrument. For measurement files the instrument then "
+                          "shows a 'Recall Spa Trace' selection window that must be closed on the instrument.")
         b_load.clicked.connect(self.load_on_device)
-        for b in (b_get, b_put, b_del, b_load):
+        for b in (b_show, b_get, b_put, b_del, b_load):
             bot.addWidget(b)
         bot.addStretch(1)
         v.addLayout(bot)
-        self.files_widgets = [b_ref, b_up, b_get, b_put, b_del, b_load]
+        self.files_widgets = [b_ref, b_up, b_get, b_put, b_del, b_load, b_show]
         return w
 
     def _build_screen_tab(self):
@@ -1398,6 +1404,22 @@ class MainWindow(QMainWindow):
         if e and e["is_dir"]:
             self.dir_edit.setText(self.dir_edit.text().rstrip("/") + "/" + e["name"])
             self.refresh_files()
+        elif e and e["file"].lower().endswith((".spa", ".vna", ".dat")):
+            self.show_selected_file()
+
+    def show_selected_file(self):
+        """Messdatei vom Geraet lesen und im Diagramm zeigen, ohne Recall am Geraet."""
+        names = self._selected_files()
+        if len(names) != 1:
+            QMessageBox.information(self, "Note", "Please select exactly one file.")
+            return
+        n = self._remote_path(names[0])
+        st = self._storage_code()
+
+        def job():
+            self.dev.set_storage(st)
+            return self.dev.read_file(n)
+        self.run(job, what=f"Reading {n}", done=lambda data: self.show_trace_file(os.path.basename(n), data))
 
     def _selected_files(self):
         rows = sorted({i.row() for i in self.files.selectedIndexes()})
@@ -1495,6 +1517,10 @@ class MainWindow(QMainWindow):
         def done(res):
             mode, data = res
             self.log(f"{n} recalled on instrument")
+            if data is not None:
+                self.log("Note: the instrument now shows the window 'Recall Spa Trace' (Recall to trace A/B/C). "
+                         "It cannot be closed remotely (tested); please choose or press Esc on the instrument.")
+                self.statusBar().showMessage("Close the 'Recall Spa Trace' window on the instrument (Esc)", 15000)
             if mode:
                 self.update_measure_tab(mode)
             if data is not None:
