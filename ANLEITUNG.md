@@ -113,6 +113,7 @@ pip install pyside6 openpyxl
 (`openpyxl` wird für den Excel-Export gebraucht.)
 Starten mit Doppelklick auf `start_gui.bat` oder `python m2036c_gui.py`.
 
+- **Einstellungen merken**: Beim Beenden speichert die Oberfläche Adresse, Timeout, Fenstergröße, VNA-Eingaben, angehakte Spuren, Auto-Read-Werte und den zuletzt benutzten Ordner in `m2036c_gui.ini` neben dem Programm und lädt sie beim nächsten Start. Die Datei ist nicht im Repository. Steht noch der Platzhalter als Adresse drin, sucht die Oberfläche beim Start automatisch nach Geräten. Zum Zurücksetzen die Datei löschen.
 - **Verbindung**: Adresse ist voreingestellt, „Search“ listet alle VISA-Geräte. „Connect“ liest Gerätekennung und Betriebsarten.
 - **Modus**: Spectrum, Power Meter oder VNA wählen und „Set Mode“ (dauert 30 bis 45 s). „Read Mode“ zeigt den aktuellen Modus.
 Die Oberfläche verwendet die englischen Begriffe des Geräts (Center Freq, Span, RBW, Atten Lvl, Max Hold→B, A−B→C …).

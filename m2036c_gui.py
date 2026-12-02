@@ -15,7 +15,7 @@ import time
 import traceback
 import datetime as _dt
 
-from PySide6.QtCore import Qt, QObject, QRunnable, QThreadPool, Signal, QPointF, QTimer
+from PySide6.QtCore import Qt, QObject, QRunnable, QThreadPool, Signal, QPointF, QTimer, QSettings
 from PySide6.QtGui import QPixmap, QFont, QPainter, QColor
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
@@ -152,6 +152,87 @@ class MainWindow(QMainWindow):
 
         self.statusBar().showMessage("Not connected")
         self._set_connected(False)
+        self._last_dir = ""
+        self.load_settings()
+        if "SERIENNUMMER" in self.addr.currentText():
+            QTimer.singleShot(300, self.scan)  # noch keine eigene Adresse -> Geraete suchen
+
+    # ---------------------------------------------------------- Einstellungen (lokal)
+    # Gespeichert in m2036c_gui.ini neben dem Programm (per .gitignore nicht im Repository).
+    SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "m2036c_gui.ini")
+
+    def _persist_widgets(self):
+        w = {"conn/timeout": self.timeout,
+             "vna/start": self.v_start, "vna/stop": self.v_stop, "vna/points": self.v_points,
+             "vna/ifbw": self.v_ifbw, "vna/trace": self.v_trace, "vna/complex": self.v_raw,
+             "vna/send_settings": self.v_apply, "vna/single_sweep": self.v_sweep,
+             "spa/single_sweep": self.s_sweep,
+             "auto/interval": self.auto_int, "auto/count": self.auto_count,
+             "auto/record": self.auto_rec, "auto/sweep": self.auto_sweep}
+        for i, c in enumerate(self.v_tr[0]):
+            w[f"vna/read_tr{i + 1}"] = c
+        for n, c in self.tr_ctl.items():
+            w[f"spa/read_trace{'ABC'[n - 1]}"] = c["read"]
+        return w
+
+    def load_settings(self):
+        st = QSettings(self.SETTINGS_FILE, QSettings.IniFormat)
+        geo = st.value("window/geometry")
+        if geo is not None:
+            self.restoreGeometry(geo)
+        recent = st.value("conn/recent", []) or []
+        if isinstance(recent, str):
+            recent = [recent]
+        addr = st.value("conn/address", "")
+        if recent or addr:
+            self.addr.clear()
+            items = [a for a in [addr] + list(recent) if a]
+            self.addr.addItems(list(dict.fromkeys(items)) or [DEFAULT_ADDRESS])
+            self.addr.setCurrentText(addr or items[0])
+        for key, wid in self._persist_widgets().items():
+            val = st.value(key)
+            if val is None:
+                continue
+            try:
+                if isinstance(wid, QCheckBox):
+                    wid.setChecked(str(val).lower() in ("true", "1"))
+                elif isinstance(wid, QComboBox):
+                    wid.setCurrentText(str(val))
+                elif isinstance(wid, QSpinBox):
+                    wid.setValue(int(float(val)))
+                else:
+                    wid.setValue(float(val))
+            except (TypeError, ValueError):
+                pass
+        self._last_dir = st.value("files/last_dir", "") or ""
+        tab = st.value("window/tab")
+        if tab is not None:
+            self.tabs.setCurrentIndex(int(tab))
+
+    def save_settings(self):
+        st = QSettings(self.SETTINGS_FILE, QSettings.IniFormat)
+        st.setValue("window/geometry", self.saveGeometry())
+        st.setValue("window/tab", self.tabs.currentIndex())
+        addr = self.addr.currentText().strip()
+        st.setValue("conn/address", addr)
+        items = [addr] + [self.addr.itemText(i) for i in range(self.addr.count())]
+        st.setValue("conn/recent", [a for a in dict.fromkeys(items) if a and "SERIENNUMMER" not in a][:8])
+        for key, wid in self._persist_widgets().items():
+            if isinstance(wid, QCheckBox):
+                st.setValue(key, wid.isChecked())
+            elif isinstance(wid, QComboBox):
+                st.setValue(key, wid.currentText())
+            else:
+                st.setValue(key, wid.value())
+        st.setValue("files/last_dir", self._last_dir)
+        st.sync()
+
+    def _save_path(self, title, name, filt):
+        """Datei-Dialog im zuletzt benutzten Ordner; merkt sich den Ordner."""
+        path, _ = QFileDialog.getSaveFileName(self, title, os.path.join(self._last_dir, name), filt)
+        if path:
+            self._last_dir = os.path.dirname(path)
+        return path
 
     # ---------------------------------------------------------- Bausteine
     def _build_connection_bar(self):
@@ -1133,9 +1214,8 @@ class MainWindow(QMainWindow):
         names = self._visible_traces() or list(self.traces)
         if not names:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save CSV",
-                                              f"measurement_{_dt.datetime.now():%Y%m%d_%H%M%S}.csv",
-                                              "CSV (*.csv)")
+        path = self._save_path("Save CSV", f"measurement_{_dt.datetime.now():%Y%m%d_%H%M%S}.csv",
+                               "CSV (*.csv)")
         if not path:
             return
         import csv
@@ -1223,9 +1303,8 @@ class MainWindow(QMainWindow):
         names = self._visible_traces() or [n for n in self.traces]
         if not names and not self.records:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save Excel",
-                                              f"measurement_{_dt.datetime.now():%Y%m%d_%H%M%S}.xlsx",
-                                              "Excel (*.xlsx)")
+        path = self._save_path("Save Excel", f"measurement_{_dt.datetime.now():%Y%m%d_%H%M%S}.xlsx",
+                               "Excel (*.xlsx)")
         if not path:
             return
         if not path.lower().endswith(".xlsx"):
@@ -1313,9 +1392,10 @@ class MainWindow(QMainWindow):
         if not names:
             QMessageBox.information(self, "Note", "Please select file(s).")
             return
-        folder = QFileDialog.getExistingDirectory(self, "Select target folder")
+        folder = QFileDialog.getExistingDirectory(self, "Select target folder", self._last_dir)
         if not folder:
             return
+        self._last_dir = folder
         st = self._storage_code()
         remote = [self._remote_path(n) for n in names]
 
@@ -1393,9 +1473,8 @@ class MainWindow(QMainWindow):
     def save_image(self):
         if not self.img_bytes:
             return
-        path, _ = QFileDialog.getSaveFileName(self, "Save image",
-                                              f"m2036c_{_dt.datetime.now():%Y%m%d_%H%M%S}.jpg",
-                                              "JPEG (*.jpg)")
+        path = self._save_path("Save image", f"m2036c_{_dt.datetime.now():%Y%m%d_%H%M%S}.jpg",
+                               "JPEG (*.jpg)")
         if path:
             with open(path, "wb") as f:
                 f.write(self.img_bytes)
@@ -1427,6 +1506,10 @@ class MainWindow(QMainWindow):
         self.run(job, done=lambda r: self.console.appendPlainText(r), what="Probing commands")
 
     def closeEvent(self, ev):
+        try:
+            self.save_settings()
+        except Exception as exc:  # noqa: BLE001 - Speichern darf das Beenden nicht verhindern
+            print("Settings not saved:", exc)
         if self.dev:
             try:
                 self.dev.close()

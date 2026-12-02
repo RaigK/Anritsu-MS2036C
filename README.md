@@ -16,7 +16,7 @@ pip install -r requirements.txt
 python m2036c.py list
 ```
 
-**Wichtig:** Die VISA-Adresse enthält die Seriennummer des Geräts. Die von `list` angezeigte Adresse in `m2036c.py` bei `DEFAULT_ADDRESS` eintragen (dort steht ein Platzhalter) oder jedes Mal `--addr "USB0::…"` angeben.
+**Wichtig:** Die VISA-Adresse enthält die Seriennummer des Geräts. Die von `list` angezeigte Adresse in `m2036c.py` bei `DEFAULT_ADDRESS` eintragen (dort steht ein Platzhalter) oder jedes Mal `--addr "USB0::…"` angeben. Die Oberfläche sucht das Gerät beim ersten Start selbst und merkt sich die Adresse in `m2036c_gui.ini` (nicht im Repository).
 
 ```
 python m2036c.py idn
