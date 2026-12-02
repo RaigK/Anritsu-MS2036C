@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCharts import QChart, QChartView, QLineSeries, QScatterSeries, QValueAxis
 
 import m2036c
-from m2036c import M2036C, DEFAULT_ADDRESS, write_csv, write_xlsx, list_resources  # noqa: F401
+from m2036c import M2036C, DEFAULT_ADDRESS, write_csv, write_xlsx, parse_trace_file, list_resources  # noqa: F401
 
 
 # Anzeigenamen der Geraetemodi
@@ -511,6 +511,10 @@ class MainWindow(QMainWindow):
         b_clr.clicked.connect(self.clear_references)
         th.addWidget(b_mem)
         th.addWidget(b_clr)
+        b_open = QPushButton("Open File …")
+        b_open.setToolTip("Show the traces of an Anritsu trace file (.spa) saved on the PC")
+        b_open.clicked.connect(self.open_trace_file)
+        th.addWidget(b_open)
         tl.addLayout(th)
         bl.addWidget(tbox, 2)
 
@@ -565,6 +569,7 @@ class MainWindow(QMainWindow):
         h.addWidget(right, 1)
 
         self.traces = {}       # Name -> dict(f, y, unit, ref)
+        self._force_check = set()  # nach einer Messung wieder sichtbar schalten
         self._series = {}      # Name -> QLineSeries
         self._marker_series = []
         self._axes = (None, None)
@@ -833,8 +838,8 @@ class MainWindow(QMainWindow):
         t = combo.currentText().strip().replace(",", ".")
         return float(t) if t else None
 
-    def measure_vna(self, sweep=None):
-        apply_ = self.v_apply.isChecked()
+    def measure_vna(self, sweep=None, apply=None):
+        apply_ = self.v_apply.isChecked() if apply is None else apply
         sweep = self.v_sweep.isChecked() if sweep is None else sweep
         args = dict(start=self.v_start.value() * 1e6, stop=self.v_stop.value() * 1e6,
                     points=self.v_points.value(), ifbw=self._num(self.v_ifbw),
@@ -875,6 +880,7 @@ class MainWindow(QMainWindow):
                     fmt = "|S| dB"
                 name = f"Tr{n} {sp} {fmt}".strip()
                 self.traces[name] = dict(f=f, y=y, unit=FORMAT_UNITS.get(fmt.upper(), fmt), ref=False)
+            self._force_check = {k for k, t in self.traces.items() if not t["ref"]}
             self.chart.setTitle(f"VNA – {len(res)} trace(s)")
             self._refresh_trace_list()
             self._after_read()
@@ -905,6 +911,7 @@ class MainWindow(QMainWindow):
             self._remove_live()
             for n, f, y in res:
                 self.traces[f"Trace {'ABC'[n - 1]}"] = dict(f=f, y=y, unit="dBm", ref=False)
+            self._force_check = {k for k, t in self.traces.items() if not t["ref"]}
             self.chart.setTitle(f"Spectrum Analyzer – {len(res)} trace(s)")
             self._refresh_trace_list()
             self._after_read()
@@ -1044,9 +1051,11 @@ class MainWindow(QMainWindow):
         for name in self.traces:
             it = QListWidgetItem(name)
             it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(checked.get(name, Qt.Checked))
+            force = name in self._force_check
+            it.setCheckState(Qt.Checked if force else checked.get(name, Qt.Checked))
             self.trace_list.addItem(it)
         self.trace_list.blockSignals(False)
+        self._force_check = set()
         for m in self.markers:
             cur = m["trace"].currentText()
             m["trace"].blockSignals(True)
@@ -1083,14 +1092,18 @@ class MainWindow(QMainWindow):
         self.chart.addAxis(ax, Qt.AlignBottom)
         self.chart.addAxis(ay, Qt.AlignLeft)
         fmin = fmax = ymin = ymax = None
-        for n in names:
+        palette = ["#1f77b4", "#2ca02c", "#ff7f0e", "#d62728", "#9467bd", "#8c564b", "#e377c2",
+                   "#17becf", "#7f7f7f", "#bcbd22"]
+        for i, n in enumerate(names):
             t = self.traces[n]
             s = QLineSeries(name=n)
             s.replace([QPointF(fr / 1e6, v) for fr, v in zip(t["f"], t["y"])])
-            if t["ref"]:
-                pen = s.pen()
+            pen = s.pen()
+            pen.setColor(QColor(palette[i % len(palette)]))
+            pen.setWidthF(1.5)
+            if t["ref"] and not t.get("recall"):
                 pen.setStyle(Qt.DashLine)
-                s.setPen(pen)
+            s.setPen(pen)
             self.chart.addSeries(s)
             s.attachAxis(ax)
             s.attachAxis(ay)
@@ -1450,10 +1463,81 @@ class MainWindow(QMainWindow):
         st = self._storage_code()
         fn = self.dev.load_setup if n.lower().endswith(".stp") else self.dev.load_trace
 
+        if self.btn_auto.isChecked():
+            self.btn_auto.setChecked(False)  # Auto Read wuerde die geladene Kurve ueberschreiben
+
+        is_setup = n.lower().endswith(".stp")
+
         def job():
             self.dev.set_storage(st)
             fn(n)
-        self.run(job, what=f"Recalling {n}", done=lambda _: self.log(f"{n} recalled on instrument"))
+            time.sleep(1.5)
+            mode = self.dev.try_query(":INSTrument:SELect?")
+            # Per SCPI kommt nach dem Recall weiter die Live-Kurve (getestet 02.12.2026),
+            # darum die Messdatei selbst lesen und auswerten.
+            data = None if is_setup else self.dev.read_file(n)
+            return mode, data
+
+        def done(res):
+            mode, data = res
+            self.log(f"{n} recalled on instrument")
+            if mode:
+                self.update_measure_tab(mode)
+            if data is not None:
+                self.show_trace_file(os.path.basename(n), data)
+            elif self.cur_mode in ("MWVNA", "SPA"):
+                # Setup geladen: neue Einstellungen und Kurven ohne Sweep einlesen
+                self.tabs.setCurrentIndex(0)
+                if self.cur_mode == "SPA":
+                    self.spa_get()
+                    self.measure_spa(False)
+                else:
+                    self.measure_vna(sweep=False, apply=False)
+        self.run(job, what=f"Recalling {n}", done=done)
+
+    def show_trace_file(self, name, data):
+        """Kurven aus einer Anritsu-Messdatei als feste Spuren (gestrichelt) ins Diagramm."""
+        try:
+            r = parse_trace_file(data)
+        except Exception as exc:  # noqa: BLE001
+            QMessageBox.warning(self, "Trace file", f"{name}: could not read file\n{exc}")
+            return
+        if not r["traces"]:
+            QMessageBox.information(self, "Trace file", f"{name}: no trace data (P_n lines) found.")
+            return
+        base = os.path.splitext(name)[0]
+        new = []
+        unit = "dBm" if r["header"].get("APP_NAME", "").upper() == "SPA" else ""
+        for letter, (f, y) in r["traces"].items():
+            if None in f:
+                continue
+            self.traces[f"Recall {base} Trace {letter}"] = dict(f=f, y=y, unit=unit, ref=True, recall=True)
+            new.append(f"Recall {base} Trace {letter}")
+        st = r["setup"]
+        info = ", ".join(f"{k}={st[k]}" for k in ("CENTER_FREQ", "SPAN", "RBW", "VBW", "REFERENCE_LEVEL")
+                         if k in st)
+        self.log(f"Trace file {name}: traces {', '.join(r['traces'])}; {info} "
+                 f"(date {r['header'].get('DATE', '?')})")
+        self.chart.setTitle(f"Recall {name}")
+        self.tabs.setCurrentIndex(0)
+        self._refresh_trace_list()
+        # nur die geladenen Kurven zeigen (andere Spuren bleiben in der Liste, abgehakt = aus)
+        self.trace_list.blockSignals(True)
+        for i in range(self.trace_list.count()):
+            it = self.trace_list.item(i)
+            it.setCheckState(Qt.Checked if it.text() in new else Qt.Unchecked)
+        self.trace_list.blockSignals(False)
+        self.redraw()
+        self.btn_xlsx.setEnabled(True)
+
+    def open_trace_file(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Open Anritsu trace file", self._last_dir,
+                                              "Anritsu traces (*.spa *.vna *.dat);;All files (*)")
+        if not path:
+            return
+        self._last_dir = os.path.dirname(path)
+        with open(path, "rb") as fh:
+            self.show_trace_file(os.path.basename(path), fh.read())
 
     # ---------------------------------------------------------- Bildschirm
     def screenshot(self):

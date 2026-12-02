@@ -649,6 +649,57 @@ def write_csv(path, freqs, vals, header=("Frequenz_Hz", "Wert")):
                 w.writerow((f"{fr:.0f}", f"{v:.6g}"))
 
 
+def parse_trace_file(data):
+    """
+    Liest eine Anritsu-Messdatei (.spa u.a., Text mit Abschnitten "# Begin TRACE A Data"
+    und Zeilen "P_n=<Wert> , <Freq> MHz"). data: bytes oder str.
+    Rueckgabe: {"header": {...}, "setup": {...Trace A Setup...}, "traces": {"A": (f_Hz, werte), ...}}
+    Getestet 02.12.2026 mit einer .spa-Datei vom MS2036C (Trace A und B, je 551 Punkte).
+    Hintergrund: Nach :MMEMory:LOAD:TRACe zeigt das Geraet die Kurve an, per SCPI
+    (:TRACe:DATA?) kommt aber weiter die Live-Kurve. Darum wird die Datei selbst gelesen.
+    """
+    import re
+    if isinstance(data, bytes):
+        data = data.decode("latin-1")
+    mult = {"HZ": 1.0, "KHZ": 1e3, "MHZ": 1e6, "GHZ": 1e9}
+    header, setup, traces = {}, {}, {}
+    section, cur = "header", None
+    for line in data.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        if line.startswith("#"):
+            m = re.match(r"#\s*Begin TRACE (\w+) (Setup|Data)", line, re.I)
+            if m:
+                section, cur = m.group(2).lower(), m.group(1).upper()
+                if section == "data":
+                    traces[cur] = ([], [])
+            elif re.match(r"#\s*(Setup Done|Data Done|End)", line, re.I):
+                section = "other"
+            elif line.lower().startswith("# begin"):
+                section = "other"
+            continue
+        if line.startswith("<"):
+            continue
+        key, _, val = line.partition("=")
+        if section == "data" and key.startswith("P_"):
+            parts = [x.strip() for x in val.split(",")]
+            try:
+                y = float(parts[0])
+                fv = parts[1].split() if len(parts) > 1 else []
+                f = float(fv[0]) * mult.get(fv[1].upper() if len(fv) > 1 else "HZ", 1.0) if fv else None
+            except (ValueError, IndexError):
+                continue
+            traces[cur][0].append(f)
+            traces[cur][1].append(y)
+        elif section == "header":
+            header[key] = val
+        elif section == "setup" and cur == "A":
+            setup[key] = val
+    traces = {k: v for k, v in traces.items() if v[1]}
+    return {"header": header, "setup": setup, "traces": traces}
+
+
 def write_xlsx(path, traces, info=None, records=None, markers=None):
     """
     Speichert Spuren als Excel-Datei (.xlsx, braucht: pip install openpyxl).
