@@ -595,10 +595,19 @@ class M2036C:
         self.write(f':MMEMory:LOAD:STATe 1,"{filename}"')
         self.opc()
 
-    def load_trace(self, filename):
-        """[HB] :MMEMory:LOAD:TRACe 1,"<name>.<ext>" (Geraet muss im passenden Modus sein)."""
+    def load_trace(self, filename, close_window=True):
+        """[HB] :MMEMory:LOAD:TRACe 1,"<name>.<ext>" (Geraet muss im passenden Modus sein).
+        Danach zeigt das Geraet das Auswahlfenster "Recall Spa Trace"; close_window schliesst es
+        mit :SYSTem:WINDow:CLOSe (laut Handbuch S. 8-16, am Geraet noch ungetestet)."""
         self.write(f':MMEMory:LOAD:TRACe 1,"{filename}"')
         self.opc()
+        if close_window:
+            time.sleep(1.0)
+            self.close_window()
+
+    def close_window(self):
+        """:SYSTem:WINDow:CLOSe - schliesst ein offenes Info-/Auswahlfenster (wie Shift-Esc)."""
+        self.write(":SYSTem:WINDow:CLOSe")
 
 
 # ---------------------------------------------------------------- Hilfen

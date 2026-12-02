@@ -16,7 +16,7 @@ import traceback
 import datetime as _dt
 
 from PySide6.QtCore import Qt, QObject, QRunnable, QThreadPool, Signal, QPointF, QTimer, QSettings
-from PySide6.QtGui import QPixmap, QFont, QPainter, QColor
+from PySide6.QtGui import QPixmap, QFont, QPainter, QColor, QImage
 from PySide6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout,
     QLabel, QLineEdit, QPushButton, QComboBox, QTabWidget, QGroupBox, QDoubleSpinBox,
@@ -117,6 +117,74 @@ class GuiDevice(M2036C):
 
 
 # ------------------------------------------------------------------ Hauptfenster
+# ---------------------------------------------------------------- Aussehen
+THEMES = {
+    "Light": dict(bg="#f3f5f8", panel="#ffffff", border="#d9dee5", text="#1f2933", muted="#66727f",
+                  accent="#0a7ea4", accent_hover="#086a8a", accent_text="#ffffff", input="#ffffff",
+                  sel="#d6eef6", head="#eef1f5", chart="#ffffff", grid="#e6e9ee"),
+    "Dark": dict(bg="#1b1f24", panel="#242a31", border="#363e48", text="#e3e8ee", muted="#9aa5b1",
+                 accent="#2bb3d9", accent_hover="#46c3e5", accent_text="#0d1418", input="#1e2329",
+                 sel="#21485a", head="#2b323a", chart="#242a31", grid="#363e48"),
+}
+
+
+def build_qss(t):
+    return f"""
+    QWidget {{ background: {t['bg']}; color: {t['text']}; font-size: 10pt; }}
+    QMainWindow, QDockWidget {{ background: {t['bg']}; }}
+    QGroupBox {{ background: {t['panel']}; border: 1px solid {t['border']}; border-radius: 8px;
+                margin-top: 14px; padding: 8px 6px 6px 6px; font-weight: 600; }}
+    QGroupBox::title {{ subcontrol-origin: margin; left: 10px; padding: 0 4px; color: {t['muted']}; }}
+    QGroupBox QGroupBox {{ background: {t['panel']}; border-radius: 6px; }}
+    QGroupBox QWidget {{ background: transparent; font-weight: 400; }}
+    QLabel {{ background: transparent; }}
+    QPushButton {{ background: {t['panel']}; border: 1px solid {t['border']}; border-radius: 6px;
+                  padding: 5px 12px; }}
+    QPushButton:hover {{ border-color: {t['accent']}; color: {t['accent']}; }}
+    QPushButton:pressed {{ background: {t['sel']}; }}
+    QPushButton:disabled {{ color: {t['muted']}; border-color: {t['border']}; }}
+    QPushButton[primary="true"] {{ background: {t['accent']}; color: {t['accent_text']};
+                                  border: 1px solid {t['accent']}; font-weight: 600; }}
+    QPushButton[primary="true"]:hover {{ background: {t['accent_hover']}; color: {t['accent_text']}; }}
+    QPushButton[primary="true"]:checked {{ background: #d9534f; border-color: #d9534f; color: #ffffff; }}
+    QPushButton[primary="true"]:disabled {{ background: {t['border']}; border-color: {t['border']};
+                                           color: {t['muted']}; }}
+    QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ background: {t['input']}; border: 1px solid {t['border']};
+                  border-radius: 5px; padding: 3px 6px; min-height: 20px; }}
+    QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus {{ border-color: {t['accent']}; }}
+    QComboBox QAbstractItemView {{ background: {t['input']}; selection-background-color: {t['sel']};
+                                   selection-color: {t['text']}; }}
+    QTabWidget::pane {{ border: 1px solid {t['border']}; border-radius: 8px; top: -1px; background: {t['bg']}; }}
+    QTabBar::tab {{ background: transparent; padding: 7px 16px; border: none;
+                   border-bottom: 2px solid transparent; color: {t['muted']}; }}
+    QTabBar::tab:selected {{ color: {t['text']}; border-bottom: 2px solid {t['accent']}; font-weight: 600; }}
+    QTabBar::tab:hover {{ color: {t['text']}; }}
+    QTableWidget, QListWidget, QPlainTextEdit {{ background: {t['panel']}; border: 1px solid {t['border']};
+                  border-radius: 6px; gridline-color: {t['grid']}; selection-background-color: {t['sel']};
+                  selection-color: {t['text']}; }}
+    QHeaderView::section {{ background: {t['head']}; border: none; border-bottom: 1px solid {t['border']};
+                           padding: 4px; font-weight: 600; color: {t['muted']}; }}
+    QTableCornerButton::section {{ background: {t['head']}; border: none; }}
+    QScrollArea {{ border: none; }}
+    QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+    QScrollBar::handle:vertical {{ background: {t['border']}; border-radius: 4px; min-height: 30px; }}
+    QScrollBar::add-line, QScrollBar::sub-line {{ height: 0; width: 0; }}
+    QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+    QScrollBar::handle:horizontal {{ background: {t['border']}; border-radius: 4px; min-width: 30px; }}
+    QStatusBar {{ background: {t['panel']}; border-top: 1px solid {t['border']}; color: {t['muted']}; }}
+    QDockWidget::title {{ background: {t['head']}; padding: 4px 8px; }}
+    QSplitter::handle {{ background: {t['bg']}; }}
+    QCheckBox {{ spacing: 6px; }}
+    QCheckBox::indicator, QListWidget::indicator {{ width: 15px; height: 15px; border: 1px solid {t['muted']};
+                  border-radius: 4px; background: {t['input']}; }}
+    QCheckBox::indicator:hover, QListWidget::indicator:hover {{ border-color: {t['accent']}; }}
+    QCheckBox::indicator:checked, QListWidget::indicator:checked {{ background: {t['accent']};
+                  border-color: {t['accent']}; image: none; }}
+    QCheckBox::indicator:disabled {{ background: {t['border']}; border-color: {t['border']}; }}
+    QToolTip {{ background: {t['panel']}; color: {t['text']}; border: 1px solid {t['border']}; }}
+    """
+
+
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -153,7 +221,9 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Not connected")
         self._set_connected(False)
         self._last_dir = ""
+        self._theme = THEMES["Light"]
         self.load_settings()
+        self.apply_theme(self.theme_box.currentText())
         if "SERIENNUMMER" in self.addr.currentText():
             QTimer.singleShot(300, self.scan)  # noch keine eigene Adresse -> Geraete suchen
 
@@ -168,7 +238,8 @@ class MainWindow(QMainWindow):
              "vna/send_settings": self.v_apply, "vna/single_sweep": self.v_sweep,
              "spa/single_sweep": self.s_sweep,
              "auto/interval": self.auto_int, "auto/count": self.auto_count,
-             "auto/record": self.auto_rec, "auto/sweep": self.auto_sweep}
+             "auto/record": self.auto_rec, "auto/sweep": self.auto_sweep,
+             "window/theme": self.theme_box}
         for i, c in enumerate(self.v_tr[0]):
             w[f"vna/read_tr{i + 1}"] = c
         for n, c in self.tr_ctl.items():
@@ -267,6 +338,13 @@ class MainWindow(QMainWindow):
         g.addWidget(self.mode_box, 1, 4)
         g.addWidget(self.btn_mode, 1, 5)
         g.addWidget(self.btn_mode_read, 1, 6)
+        self.theme_box = QComboBox()
+        self.theme_box.addItems(list(THEMES))
+        self.theme_box.currentTextChanged.connect(self.apply_theme)
+        g.addWidget(QLabel("Theme:"), 0, 7)
+        g.addWidget(self.theme_box, 0, 8)
+        g.setColumnStretch(1, 1)
+        self.btn_connect.setProperty("primary", True)
         return box
 
     def _freq_spin(self, value_mhz):
@@ -307,6 +385,7 @@ class MainWindow(QMainWindow):
         vg.addWidget(self.v_apply, 8, 0, 1, 2)
         vg.addWidget(self.v_sweep, 9, 0, 1, 2)
         b = QPushButton("Read Traces")
+        b.setProperty("primary", True)
         b.clicked.connect(lambda: self.measure_vna())
         vg.addWidget(b, 10, 0, 1, 2)
         left.addWidget(vbox)
@@ -417,6 +496,7 @@ class MainWindow(QMainWindow):
         self.s_sweep.setChecked(False)
         sv.addWidget(self.s_sweep)
         b = QPushButton("Read Traces")
+        b.setProperty("primary", True)
         b.clicked.connect(lambda: self.measure_spa())
         sv.addWidget(b)
         left.addWidget(sbox)
@@ -449,6 +529,7 @@ class MainWindow(QMainWindow):
         self.auto_rec.setChecked(True)
         ag.addWidget(self.auto_rec, 2, 0, 1, 2)
         self.btn_auto = QPushButton("Start Auto Read")
+        self.btn_auto.setProperty("primary", True)
         self.btn_auto.setCheckable(True)
         self.btn_auto.toggled.connect(self.auto_toggle)
         ag.addWidget(self.btn_auto, 4, 0, 1, 2)
@@ -465,6 +546,9 @@ class MainWindow(QMainWindow):
         self.btn_csv.clicked.connect(self.save_csv)
         self.btn_csv.setEnabled(False)
         left.addWidget(self.btn_csv)
+        self.btn_copy_chart = QPushButton("Copy Chart to Clipboard")
+        self.btn_copy_chart.clicked.connect(self.copy_chart)
+        left.addWidget(self.btn_copy_chart)
         self.btn_xlsx = QPushButton("Save Traces as Excel …")
         self.btn_xlsx.setToolTip("Visible traces with chart, markers, settings and the Auto Read recording")
         self.btn_xlsx.clicked.connect(self.save_xlsx)
@@ -635,8 +719,8 @@ class MainWindow(QMainWindow):
                           "Measurement chart. Nothing changes on the instrument (also: double-click).")
         b_show.clicked.connect(self.show_selected_file)
         b_load = QPushButton("Recall on Instrument (Setup/Measurement)")
-        b_load.setToolTip("Loads the file on the instrument. For measurement files the instrument then "
-                          "shows a 'Recall Spa Trace' selection window that must be closed on the instrument.")
+        b_load.setToolTip("Loads the file on the instrument. The 'Recall Spa Trace' selection window "
+                          "that the instrument opens afterwards is closed automatically.")
         b_load.clicked.connect(self.load_on_device)
         for b in (b_show, b_get, b_put, b_del, b_load):
             bot.addWidget(b)
@@ -651,10 +735,17 @@ class MainWindow(QMainWindow):
         h = QHBoxLayout()
         b = QPushButton("Get Screenshot")
         b.clicked.connect(self.screenshot)
+        b.setProperty("primary", True)
         self.btn_save_img = QPushButton("Save Image …")
         self.btn_save_img.clicked.connect(self.save_image)
         self.btn_save_img.setEnabled(False)
+        self.btn_copy_img = QPushButton("Copy to Clipboard")
+        self.btn_copy_img.setToolTip("Copies the screenshot to the clipboard (Ctrl+C)")
+        self.btn_copy_img.setShortcut("Ctrl+C")
+        self.btn_copy_img.clicked.connect(self.copy_image)
+        self.btn_copy_img.setEnabled(False)
         h.addWidget(b)
+        h.addWidget(self.btn_copy_img)
         h.addWidget(self.btn_save_img)
         h.addWidget(QLabel("Tested in VNA, Spectrum and Power Meter mode."))
         h.addStretch(1)
@@ -1124,6 +1215,14 @@ class MainWindow(QMainWindow):
                 lo, hi = min(t["y"]), max(t["y"])
                 ymin = lo if ymin is None else min(ymin, lo)
                 ymax = hi if ymax is None else max(ymax, hi)
+        t = getattr(self, "_theme", THEMES["Light"])
+        for axis in (ax, ay):
+            axis.setGridLineColor(QColor(t["grid"]))
+            axis.setLinePenColor(QColor(t["border"]))
+            axis.setLabelsColor(QColor(t["text"]))
+            axis.setTitleBrush(QColor(t["text"]))
+        self.chart.legend().setVisible(True)
+        self.chart.legend().setLabelColor(QColor(t["text"]))
         if fmin is not None:
             ax.setRange(fmin / 1e6, fmax / 1e6)
         if ymin is not None:
@@ -1518,9 +1617,8 @@ class MainWindow(QMainWindow):
             mode, data = res
             self.log(f"{n} recalled on instrument")
             if data is not None:
-                self.log("Note: the instrument now shows the window 'Recall Spa Trace' (Recall to trace A/B/C). "
-                         "It cannot be closed remotely (tested); please choose or press Esc on the instrument.")
-                self.statusBar().showMessage("Close the 'Recall Spa Trace' window on the instrument (Esc)", 15000)
+                self.log("Selection window 'Recall Spa Trace' closed with :SYSTem:WINDow:CLOSe. "
+                         "If it is still open on the instrument, press Esc there.")
             if mode:
                 self.update_measure_tab(mode)
             if data is not None:
@@ -1591,8 +1689,34 @@ class MainWindow(QMainWindow):
             pm.loadFromData(data)
             self.img_label.setPixmap(pm)
             self.btn_save_img.setEnabled(True)
+            self.btn_copy_img.setEnabled(True)
             self.log(f"Screenshot: {len(data)} bytes")
         self.run(job, done=done, what="Getting screenshot")
+
+    def copy_image(self):
+        if not self.img_bytes:
+            return
+        img = QImage.fromData(self.img_bytes)
+        QApplication.clipboard().setImage(img)
+        self.statusBar().showMessage("Screenshot copied to clipboard", 4000)
+        self.log(f"Screenshot copied to clipboard ({img.width()}x{img.height()})")
+
+    def copy_chart(self):
+        QApplication.clipboard().setPixmap(self.chart_view.grab())
+        self.statusBar().showMessage("Chart copied to clipboard", 4000)
+
+    def apply_theme(self, name):
+        t = THEMES.get(name, THEMES["Light"])
+        self._theme = t
+        QApplication.instance().setStyleSheet(build_qss(t))
+        dark = name == "Dark"
+        self.chart.setTheme(QChart.ChartThemeDark if dark else QChart.ChartThemeLight)
+        self.chart.setBackgroundBrush(QColor(t["chart"]))
+        self.chart.setBackgroundRoundness(8)
+        self.chart.setTitleBrush(QColor(t["text"]))
+        self.chart.legend().setLabelColor(QColor(t["text"]))
+        self.chart_view.setStyleSheet(f"background: {t['bg']}; border: none;")
+        self.redraw()
 
     def save_image(self):
         if not self.img_bytes:
@@ -1645,6 +1769,8 @@ class MainWindow(QMainWindow):
 def main():
     app = QApplication(sys.argv)
     app.setApplicationName("M2036C")
+    app.setStyle("Fusion")
+    app.setFont(QFont("Segoe UI", 10))
     w = MainWindow()
     w.show()
     sys.exit(app.exec())
