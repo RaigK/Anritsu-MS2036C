@@ -598,7 +598,7 @@ class MainWindow(QMainWindow):
         self.storage.addItems(["Internal", "USB"])
         self.dir_edit = QLineEdit("Internal")
         self.storage.currentIndexChanged.connect(
-            lambda i: self.dir_edit.setText("Internal" if i == 0 else "USB"))
+            lambda i: (self.dir_edit.setText("Internal" if i == 0 else "USB"), self.refresh_files(quiet=True)))
         b_ref = QPushButton("Refresh")
         b_ref.clicked.connect(self.refresh_files)
         b_up = QPushButton("Up")
@@ -735,7 +735,7 @@ class MainWindow(QMainWindow):
                         "mode change).\n\nReconnect? The program waits up to 90 s "
                         "until the instrument is ready again.") == QMessageBox.Yes:
                     self.run(self.dev.reconnect, what="Reconnecting (up to 90 s)",
-                             done=lambda _: self.log("Reconnected"))
+                             done=lambda _: (self.log("Reconnected"), self.refresh_files(quiet=True)))
                 return
             QMessageBox.warning(self, "Error", msg)
 
@@ -767,6 +767,7 @@ class MainWindow(QMainWindow):
                 pass
             self.dev = None
             self.idn_label.setText("–")
+            self.files.setRowCount(0)
             self._set_connected(False)
             self.update_measure_tab(None)
             self.statusBar().showMessage("Not connected")
@@ -790,6 +791,7 @@ class MainWindow(QMainWindow):
             for code in cat:
                 self.mode_box.addItem(mode_name(code), code)
             self.update_measure_tab(cur)
+            self.refresh_files(quiet=True)  # Dateiliste gleich mit laden
         self.run(info, done=done, what="Connecting")
 
     def set_mode(self):
@@ -800,6 +802,7 @@ class MainWindow(QMainWindow):
     def _mode_done(self, cur):
         self.log(f"Mode now: {mode_name(cur)} ({cur})")
         self.update_measure_tab(cur)
+        self.refresh_files(quiet=True)  # nach Moduswechsel neu verbunden -> Liste auffrischen
 
     def update_measure_tab(self, mode):
         """Zeigt im Tab Messung nur die Funktionen des aktuellen Geraetemodus."""
@@ -1344,16 +1347,27 @@ class MainWindow(QMainWindow):
     def _storage_code(self):
         return "INTernal" if self.storage.currentIndex() == 0 else "USB"
 
-    def refresh_files(self):
+    def refresh_files(self, quiet=False):
+        """Dateiliste lesen. quiet=True (automatisch bei Connect): Fehler nur ins Log."""
+        if self.dev is None:
+            return
         d = self.dir_edit.text().strip() or "Internal"
         st = self._storage_code()
 
         def job():
-            self.dev.set_storage(st)
-            with self.dev.lock:
-                return self.dev.list_dir(d)
+            try:
+                self.dev.set_storage(st)
+                with self.dev.lock:
+                    return self.dev.list_dir(d)
+            except Exception as exc:  # noqa: BLE001
+                if not quiet:
+                    raise
+                self.log(f"File list not read ({d}): {exc}")
+                return None
 
         def done(entries):
+            if entries is None:
+                return
             self.files.setSortingEnabled(False)
             self.files.setRowCount(0)
             for e in entries:
