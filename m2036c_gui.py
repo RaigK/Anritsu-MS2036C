@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-m2036c_gui.py - Qt6-Oberflaeche (PySide6) fuer den Anritsu M2036C.
-Benoetigt m2036c.py im selben Ordner.
+m2036c_gui.py - Qt6 user interface (PySide6) for the Anritsu MS2036C.
+Needs m2036c.py in the same folder.
 
-Installation:  pip install pyside6 pyvisa
+Installation:  pip install -r requirements.txt
 Start:         python m2036c_gui.py
 """
 
@@ -30,7 +30,7 @@ import m2036c
 from m2036c import M2036C, DEFAULT_ADDRESS, write_csv, write_xlsx, parse_trace_file, list_resources  # noqa: F401
 
 
-# Anzeigenamen der Geraetemodi
+# Display names of the instrument modes
 MODE_NAMES = {"SPA": "Spectrum", "MWVNA": "VNA", "HI_PM": "Power Meter"}
 MARKER_COLORS = ["#d62728", "#2ca02c", "#9467bd", "#ff7f0e"]
 FORMAT_UNITS = {"LMAG": "dB", "PHAS": "°", "PHASE": "°", "SWR": "VSWR", "|S| DB": "dB"}
@@ -42,7 +42,7 @@ def mode_name(code):
 
 
 class MarkerChartView(QChartView):
-    """Diagramm, das einen Klick als Frequenz (MHz) meldet."""
+    """Chart that reports a click as frequency (MHz)."""
 
     def __init__(self, chart, on_click):
         super().__init__(chart)
@@ -55,27 +55,27 @@ class MarkerChartView(QChartView):
         super().mousePressEvent(ev)
 
 
-# ------------------------------------------------------------------ Hintergrund-Jobs
+# ------------------------------------------------------------------ Background jobs
 class _Signals(QObject):
     done = Signal(object)
     failed = Signal(str)
 
 
 class Job(QRunnable):
-    """Fuehrt eine Funktion im Hintergrund aus, damit die Oberflaeche nicht einfriert."""
+    """Runs a function in the background so the interface does not freeze."""
 
     def __init__(self, fn, *args, **kw):
         super().__init__()
         self.fn, self.args, self.kw = fn, args, kw
         self.signals = _Signals()
-        self.setAutoDelete(False)  # Signale muessen den Job ueberleben
+        self.setAutoDelete(False)  # signals must outlive the job
 
     def run(self):
         try:
             res = self.fn(*self.args, **self.kw)
         except Exception as exc:  # noqa: BLE001
             if isinstance(exc, (RuntimeError, TimeoutError, ValueError, ConnectionError)):
-                self.signals.failed.emit(str(exc))  # verstaendliche Meldung ohne Traceback
+                self.signals.failed.emit(str(exc))  # readable message without traceback
             else:
                 self.signals.failed.emit(f"{type(exc).__name__}: {exc}\n{traceback.format_exc(limit=3)}")
         else:
@@ -87,7 +87,7 @@ class LogBridge(QObject):
 
 
 class GuiDevice(M2036C):
-    """M2036C mit Sperre (nur ein Befehl gleichzeitig) und Protokoll in die Oberflaeche."""
+    """M2036C with a lock (one command at a time) and logging into the interface."""
 
     def __init__(self, address, timeout_ms, backend, log):
         self._log = log
@@ -109,15 +109,14 @@ class GuiDevice(M2036C):
         return ans
 
     def query_block(self, cmd):
-        self._log(f">> {cmd}  (binaer)")
+        self._log(f">> {cmd}  (binary)")
         with self.lock:
             data = super().query_block(cmd)
-        self._log(f"<< {len(data)} Bytes")
+        self._log(f"<< {len(data)} bytes")
         return data
 
 
-# ------------------------------------------------------------------ Hauptfenster
-# ---------------------------------------------------------------- Aussehen
+# ---------------------------------------------------------------- Appearance
 THEMES = {
     "Light": dict(bg="#f3f5f8", panel="#ffffff", border="#d9dee5", text="#1f2933", muted="#66727f",
                   accent="#0a7ea4", accent_hover="#086a8a", accent_text="#ffffff", input="#ffffff",
@@ -185,13 +184,14 @@ def build_qss(t):
     """
 
 
+# ------------------------------------------------------------------ Main window
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Anritsu M2036C – Remote Control")
+        self.setWindowTitle("Anritsu MS2036C – Remote Control")
         self.resize(1150, 780)
         self.pool = QThreadPool.globalInstance()
-        self.pool.setMaxThreadCount(1)  # Befehle strikt nacheinander
+        self.pool.setMaxThreadCount(1)  # commands strictly one after another
         self.dev = None
         self._busy = 0
         self._jobs = set()
@@ -224,11 +224,11 @@ class MainWindow(QMainWindow):
         self._theme = THEMES["Light"]
         self.load_settings()
         self.apply_theme(self.theme_box.currentText())
-        if "SERIENNUMMER" in self.addr.currentText():
-            QTimer.singleShot(300, self.scan)  # noch keine eigene Adresse -> Geraete suchen
+        if "SERIALNUMBER" in self.addr.currentText():
+            QTimer.singleShot(300, self.scan)  # no own address yet -> search for instruments
 
-    # ---------------------------------------------------------- Einstellungen (lokal)
-    # Gespeichert in m2036c_gui.ini neben dem Programm (per .gitignore nicht im Repository).
+    # ---------------------------------------------------------- Settings (local)
+    # Stored in m2036c_gui.ini next to the program (excluded from the repository by .gitignore).
     SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "m2036c_gui.ini")
 
     def _persist_widgets(self):
@@ -287,7 +287,7 @@ class MainWindow(QMainWindow):
         addr = self.addr.currentText().strip()
         st.setValue("conn/address", addr)
         items = [addr] + [self.addr.itemText(i) for i in range(self.addr.count())]
-        st.setValue("conn/recent", [a for a in dict.fromkeys(items) if a and "SERIENNUMMER" not in a][:8])
+        st.setValue("conn/recent", [a for a in dict.fromkeys(items) if a and "SERIALNUMBER" not in a][:8])
         for key, wid in self._persist_widgets().items():
             if isinstance(wid, QCheckBox):
                 st.setValue(key, wid.isChecked())
@@ -299,13 +299,13 @@ class MainWindow(QMainWindow):
         st.sync()
 
     def _save_path(self, title, name, filt):
-        """Datei-Dialog im zuletzt benutzten Ordner; merkt sich den Ordner."""
+        """File dialog in the last used folder; remembers the folder."""
         path, _ = QFileDialog.getSaveFileName(self, title, os.path.join(self._last_dir, name), filt)
         if path:
             self._last_dir = os.path.dirname(path)
         return path
 
-    # ---------------------------------------------------------- Bausteine
+    # ---------------------------------------------------------- Building blocks
     def _build_connection_bar(self):
         box = QGroupBox("Connection")
         g = QGridLayout(box)
@@ -379,7 +379,7 @@ class MainWindow(QMainWindow):
         vg.addLayout(self.v_tr[1], 6, 1)
         vg.addWidget(self.v_raw, 7, 0, 1, 2)
         self.v_apply = QCheckBox("Send settings")
-        self.v_apply.setChecked(False)  # erst nur lesen, nichts am Geraet verstellen
+        self.v_apply.setChecked(False)  # read only by default, change nothing on the instrument
         self.v_sweep = QCheckBox("Single Sweep before reading")
         self.v_sweep.setChecked(False)
         vg.addWidget(self.v_apply, 8, 0, 1, 2)
@@ -390,7 +390,7 @@ class MainWindow(QMainWindow):
         vg.addWidget(b, 10, 0, 1, 2)
         left.addWidget(vbox)
 
-        # ---- Spectrum Analyzer (Begriffe wie am Geraet)
+        # ---- Spectrum Analyzer (terms as on the instrument)
         sbox = QGroupBox("Spectrum Analyzer")
         sv = QVBoxLayout(sbox)
         self.spa_w = {}
@@ -502,7 +502,7 @@ class MainWindow(QMainWindow):
         left.addWidget(sbox)
         self._populating = False
 
-        # ---- Hinweis fuer Modi ohne Messfunktionen (z.B. Power Meter)
+        # ---- Note for modes without measurement functions (e.g. Power Meter)
         self.other_box = QGroupBox("Current Mode")
         ol = QVBoxLayout(self.other_box)
         self.other_label = QLabel("")
@@ -510,7 +510,7 @@ class MainWindow(QMainWindow):
         ol.addWidget(self.other_label)
         left.addWidget(self.other_box)
 
-        # ---- Auto Read: Spuren automatisch wiederholt lesen
+        # ---- Auto Read: read traces repeatedly
         abox = QGroupBox("Auto Read")
         ag = QGridLayout(abox)
         ag.addWidget(QLabel("Interval"), 0, 0)
@@ -540,7 +540,7 @@ class MainWindow(QMainWindow):
         self._auto = QTimer(self)
         self._auto.timeout.connect(self._auto_tick)
         self._auto_n = 0
-        self.records = []      # [(datetime, {Name: (f, y, unit)})]
+        self.records = []      # [(datetime, {name: (f, y, unit)})]
 
         self.btn_csv = QPushButton("Save Traces as CSV …")
         self.btn_csv.clicked.connect(self.save_csv)
@@ -568,7 +568,7 @@ class MainWindow(QMainWindow):
         lsa.setFixedWidth(400)
         h.addWidget(lsa)
 
-        # ---- rechts: Diagramm oben, Spuren + Marker unten
+        # ---- right: chart on top, traces + markers below
         right = QSplitter(Qt.Vertical)
         self.chart = QChart()
         self.chart.setTitle("No measurement yet")
@@ -652,9 +652,9 @@ class MainWindow(QMainWindow):
         right.setSizes([600, 200])
         h.addWidget(right, 1)
 
-        self.traces = {}       # Name -> dict(f, y, unit, ref)
-        self._force_check = set()  # nach einer Messung wieder sichtbar schalten
-        self._series = {}      # Name -> QLineSeries
+        self.traces = {}       # name -> dict(f, y, unit, ref)
+        self._force_check = set()  # make visible again after a read
+        self._series = {}      # name -> QLineSeries
         self._marker_series = []
         self._axes = (None, None)
         self.measure_widgets = [vbox, sbox, btn_cont, self.auto_box]
@@ -786,21 +786,21 @@ class MainWindow(QMainWindow):
         self.console_widgets = [b, bp, self.cmd]
         return w
 
-    # ---------------------------------------------------------- Hilfen
+    # ---------------------------------------------------------- Helpers
     def log(self, text):
-        self.bridge.line.emit(text)  # thread-sicher
+        self.bridge.line.emit(text)  # thread-safe
 
     def _append_log(self, text):
         self.log_view.appendPlainText(f"{_dt.datetime.now():%H:%M:%S}  {text}")
 
     def run(self, fn, *args, done=None, what="", **kw):
-        """Startet fn im Hintergrund; done(result) laeuft danach im GUI-Thread."""
+        """Runs fn in the background; done(result) then runs in the GUI thread."""
         if self.dev is None and fn is not list_resources:
             QMessageBox.information(self, "Note", "Please connect first.")
             return
         job = Job(fn, *args, **kw)
         self._busy += 1
-        self.statusBar().showMessage(f"{what or 'Arbeite'} …")
+        self.statusBar().showMessage(f"{what or 'Working'} …")
         QApplication.setOverrideCursor(Qt.BusyCursor)
 
         self._jobs.add(job)
@@ -846,7 +846,7 @@ class MainWindow(QMainWindow):
                     + self.screen_widgets + self.console_widgets):
             wid.setEnabled(on)
 
-    # ---------------------------------------------------------- Verbindung
+    # ---------------------------------------------------------- Connection
     def scan(self):
         def done(res):
             cur = self.addr.currentText()
@@ -888,7 +888,7 @@ class MainWindow(QMainWindow):
             for code in cat:
                 self.mode_box.addItem(mode_name(code), code)
             self.update_measure_tab(cur)
-            self.refresh_files(quiet=True)  # Dateiliste gleich mit laden
+            self.refresh_files(quiet=True)  # load the file list right away
         self.run(info, done=done, what="Connecting")
 
     def set_mode(self):
@@ -899,10 +899,10 @@ class MainWindow(QMainWindow):
     def _mode_done(self, cur):
         self.log(f"Mode now: {mode_name(cur)} ({cur})")
         self.update_measure_tab(cur)
-        self.refresh_files(quiet=True)  # nach Moduswechsel neu verbunden -> Liste auffrischen
+        self.refresh_files(quiet=True)  # reconnected after mode change -> refresh list
 
     def update_measure_tab(self, mode):
-        """Zeigt im Tab Messung nur die Funktionen des aktuellen Geraetemodus."""
+        """Shows only the functions of the current instrument mode in the Measurement tab."""
         m = (mode or "").strip('"').upper()
         self.cur_mode = m or None
         if m:
@@ -924,7 +924,7 @@ class MainWindow(QMainWindow):
         self.auto_box.setVisible(not other)
         self.btn_cont.setVisible(not other)
         if self.btn_auto.isChecked():
-            self.btn_auto.setChecked(False)  # Modus gewechselt/getrennt -> Auto Read stoppen
+            self.btn_auto.setChecked(False)  # mode changed/disconnected -> stop Auto Read
 
     def read_mode(self):
         def done(cur):
@@ -932,7 +932,7 @@ class MainWindow(QMainWindow):
             self.update_measure_tab(cur)
         self.run(self.dev.mode, what="Reading mode", done=done)
 
-    # ---------------------------------------------------------- Messung
+    # ---------------------------------------------------------- Measurement
     @staticmethod
     def _num(combo):
         t = combo.currentText().strip().replace(",", ".")
@@ -958,7 +958,7 @@ class MainWindow(QMainWindow):
                 fmt = self.dev.try_query(f":CALCulate{n}:FORMat?") or ""
                 try:
                     f, y = self.dev.vna_read(n, raw)
-                except Exception as exc:  # noqa: BLE001 - einzelne Spur fehlt, andere weiter
+                except Exception as exc:  # noqa: BLE001 - one trace missing, continue with others
                     self.log(f"Trace {n} not readable: {exc}")
                     try:
                         self.dev.inst.clear()
@@ -966,7 +966,7 @@ class MainWindow(QMainWindow):
                         pass
                     continue
                 sp, fmt = sp.strip('"'), fmt.strip('"')
-                sp = sp if len(sp) <= 4 else ""      # unplausible Antworten nicht anzeigen
+                sp = sp if len(sp) <= 4 else ""      # do not show implausible replies
                 fmt = fmt if len(fmt) <= 6 else ""
                 out.append((n, sp, fmt, f, y))
             return out
@@ -1017,7 +1017,7 @@ class MainWindow(QMainWindow):
             self._after_read()
         self.run(job, done=done, what="Reading traces")
 
-    # ---- Spectrum: Einstellungen und Trace A/B/C
+    # ---- Spectrum: settings and Trace A/B/C
     def spa_get(self):
         def job():
             return self.dev.spa_get_settings(), {n: self.dev.trace_state(n) for n in (1, 2, 3)}
@@ -1123,7 +1123,7 @@ class MainWindow(QMainWindow):
         self.run(lambda: {n: self.dev.trace_state(n) for n in (1, 2, 3)}, done=done,
                  what="Read trace state")
 
-    # ---- Spuren
+    # ---- Traces
     def _remove_live(self):
         for k in [k for k, t in self.traces.items() if not t["ref"]]:
             del self.traces[k]
@@ -1143,7 +1143,7 @@ class MainWindow(QMainWindow):
         self._refresh_trace_list()
 
     def _refresh_trace_list(self):
-        """Spurenliste und Marker-Auswahl an self.traces anpassen, dann neu zeichnen."""
+        """Sync trace list and marker selection with self.traces, then redraw."""
         checked = {self.trace_list.item(i).text(): self.trace_list.item(i).checkState()
                    for i in range(self.trace_list.count())}
         self.trace_list.blockSignals(True)
@@ -1233,7 +1233,7 @@ class MainWindow(QMainWindow):
 
     # ---- Marker
     def _marker_value(self, m):
-        """(index, freq_Hz, wert) des Markers auf seiner Spur, sonst None."""
+        """(index, freq_Hz, value) of the marker on its trace, else None."""
         t = self.traces.get(m["trace"].currentText())
         if not t or not t["f"]:
             return None
@@ -1348,7 +1348,7 @@ class MainWindow(QMainWindow):
                 wr.writerow(["Frequency_Hz"] + [f"{n} [{self.traces[n]['unit']}]" for n in names])
                 for i, fr in enumerate(base):
                     wr.writerow([f"{fr:.0f}"] + [f"{self.traces[n]['y'][i]:.6g}" for n in names])
-            else:  # unterschiedliche Frequenzraster -> Spuren untereinander
+            else:  # different frequency grids -> traces one below the other
                 wr.writerow(["Trace", "Frequency_Hz", "Value"])
                 for n in names:
                     for fr, v in zip(self.traces[n]["f"], self.traces[n]["y"]):
@@ -1376,13 +1376,13 @@ class MainWindow(QMainWindow):
 
     def _auto_tick(self):
         if not self.btn_auto.isChecked() or self._busy:
-            return  # vorherige Messung laeuft noch -> diesen Takt auslassen
+            return  # previous read still running -> skip this tick
         self._auto.setInterval(int(self.auto_int.value() * 1000))
         sweep = True if self.auto_sweep.isChecked() else None
         (self.measure_vna if self.cur_mode == "MWVNA" else self.measure_spa)(sweep)
 
     def _after_read(self):
-        """Nach jeder Messung: Aufzeichnung und Zaehler fuer Auto Read."""
+        """After each read: recording and counter for Auto Read."""
         if self.traces:
             self.btn_xlsx.setEnabled(True)
         if not self.btn_auto.isChecked():
@@ -1442,18 +1442,18 @@ class MainWindow(QMainWindow):
                 markers.append((f"M{i + 1}", m["trace"].currentText(), m["freq"].value(), val))
         try:
             write_xlsx(path, traces, self._settings_info(), self.records or None, markers or None)
-        except Exception as exc:  # noqa: BLE001 - z.B. openpyxl fehlt, Datei in Excel geoeffnet
+        except Exception as exc:  # noqa: BLE001 - e.g. openpyxl missing, file open in Excel
             QMessageBox.warning(self, "Excel", f"Could not save:\n{exc}")
             return
         self.log(f"Excel saved: {path} ({len(traces)} traces"
                  + (f", {len(self.records)} recorded reads)" if self.records else ")"))
 
-    # ---------------------------------------------------------- Dateien
+    # ---------------------------------------------------------- Files
     def _storage_code(self):
         return "INTernal" if self.storage.currentIndex() == 0 else "USB"
 
     def refresh_files(self, quiet=False):
-        """Dateiliste lesen. quiet=True (automatisch bei Connect): Fehler nur ins Log."""
+        """Read the file list. quiet=True (automatic on connect): errors only go to the log."""
         if self.dev is None:
             return
         d = self.dir_edit.text().strip() or "Internal"
@@ -1507,7 +1507,7 @@ class MainWindow(QMainWindow):
             self.show_selected_file()
 
     def show_selected_file(self):
-        """Messdatei vom Geraet lesen und im Diagramm zeigen, ohne Recall am Geraet."""
+        """Read a measurement file from the instrument and show it in the chart, without recall."""
         names = self._selected_files()
         if len(names) != 1:
             QMessageBox.information(self, "Note", "Please select exactly one file.")
@@ -1530,7 +1530,7 @@ class MainWindow(QMainWindow):
         return out
 
     def _remote_path(self, fname):
-        """Dateiname relativ zum Speicherort. Im Unterordner wird der Pfad vorangestellt. [ANN]"""
+        """File name relative to the storage location. In a subfolder the path is prepended. [ANN]"""
         d = self.dir_edit.text().strip().rstrip("/")
         parts = d.split("/", 1)
         return f"{parts[1]}/{fname}" if len(parts) > 1 else fname
@@ -1599,7 +1599,7 @@ class MainWindow(QMainWindow):
         fn = self.dev.load_setup if n.lower().endswith(".stp") else self.dev.load_trace
 
         if self.btn_auto.isChecked():
-            self.btn_auto.setChecked(False)  # Auto Read wuerde die geladene Kurve ueberschreiben
+            self.btn_auto.setChecked(False)  # Auto Read would overwrite the recalled trace
 
         is_setup = n.lower().endswith(".stp")
 
@@ -1608,8 +1608,8 @@ class MainWindow(QMainWindow):
             fn(n)
             time.sleep(1.5)
             mode = self.dev.try_query(":INSTrument:SELect?")
-            # Per SCPI kommt nach dem Recall weiter die Live-Kurve (getestet 02.12.2026),
-            # darum die Messdatei selbst lesen und auswerten.
+            # After a recall SCPI keeps returning the live trace (tested 2026-12-02),
+            # so read and parse the measurement file itself.
             data = None if is_setup else self.dev.read_file(n)
             return mode, data
 
@@ -1624,7 +1624,7 @@ class MainWindow(QMainWindow):
             if data is not None:
                 self.show_trace_file(os.path.basename(n), data)
             elif self.cur_mode in ("MWVNA", "SPA"):
-                # Setup geladen: neue Einstellungen und Kurven ohne Sweep einlesen
+                # setup loaded: read new settings and traces without a sweep
                 self.tabs.setCurrentIndex(0)
                 if self.cur_mode == "SPA":
                     self.spa_get()
@@ -1634,7 +1634,7 @@ class MainWindow(QMainWindow):
         self.run(job, what=f"Recalling {n}", done=done)
 
     def show_trace_file(self, name, data):
-        """Kurven aus einer Anritsu-Messdatei als feste Spuren (gestrichelt) ins Diagramm."""
+        """Show the traces of an Anritsu measurement file as fixed traces in the chart."""
         try:
             r = parse_trace_file(data)
         except Exception as exc:  # noqa: BLE001
@@ -1659,7 +1659,7 @@ class MainWindow(QMainWindow):
         self.chart.setTitle(f"Recall {name}")
         self.tabs.setCurrentIndex(0)
         self._refresh_trace_list()
-        # nur die geladenen Kurven zeigen (andere Spuren bleiben in der Liste, abgehakt = aus)
+        # show only the loaded traces (other traces stay in the list, unchecked)
         self.trace_list.blockSignals(True)
         for i in range(self.trace_list.count()):
             it = self.trace_list.item(i)
@@ -1677,7 +1677,7 @@ class MainWindow(QMainWindow):
         with open(path, "rb") as fh:
             self.show_trace_file(os.path.basename(path), fh.read())
 
-    # ---------------------------------------------------------- Bildschirm
+    # ---------------------------------------------------------- Screen
     def screenshot(self):
         def job():
             with self.dev.lock:
@@ -1728,7 +1728,7 @@ class MainWindow(QMainWindow):
                 f.write(self.img_bytes)
             self.log(f"Image saved: {path}")
 
-    # ---------------------------------------------------------- Konsole
+    # ---------------------------------------------------------- Console
     def send_cmd(self):
         c = self.cmd.currentText().strip()
         if not c:
@@ -1756,7 +1756,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, ev):
         try:
             self.save_settings()
-        except Exception as exc:  # noqa: BLE001 - Speichern darf das Beenden nicht verhindern
+        except Exception as exc:  # noqa: BLE001 - saving must not prevent closing
             print("Settings not saved:", exc)
         if self.dev:
             try:

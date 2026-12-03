@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Prueft am echten Geraet, ob sich Messeinstellungen per SCPI setzen lassen.
-Jede Einstellung wird gesichert, auf einen Testwert gesetzt, zurueckgelesen
-und am Ende wieder auf den Originalwert gestellt.
+Checks on a real instrument whether measurement settings can be changed via SCPI.
+Each setting is saved, set to a test value, read back and finally restored to
+its original value.
 
-Aufruf:  python test_settings_live.py            (nur aktueller Modus)
-         python test_settings_live.py --both     (auch anderen Modus, danach zurueck)
-Ergebnis: test_out\\settings_log.txt
+Usage:   python test_settings_live.py            (current mode only)
+         python test_settings_live.py --both     (also the other mode, then back)
+Result:  test_out\\settings_log.txt
 """
 import os
 import sys
@@ -45,12 +45,12 @@ def same(a, b, tol):
 
 
 def check(dev, label, setcmd, test_value, tol=1e-6, settle=1.5):
-    """Sichern -> Testwert setzen -> pruefen -> zuruecksetzen -> pruefen."""
+    """Save -> set test value -> check -> restore -> check."""
     query = setcmd + "?"
     orig = dev.try_query(query, 4000)
     if orig is None:
-        log(f"[--] {label}: Abfrage {query} ohne Antwort, uebersprungen")
-        RESULTS.append((label, "keine Abfrage"))
+        log(f"[--] {label}: query {query} got no reply, skipped")
+        RESULTS.append((label, "no query"))
         return
     dev.write(f"{setcmd} {test_value}")
     time.sleep(settle)
@@ -60,10 +60,10 @@ def check(dev, label, setcmd, test_value, tol=1e-6, settle=1.5):
     time.sleep(settle)
     back = dev.try_query(query, 4000)
     restored = back is not None and same(back, orig, 1e-6)
-    status = "OK" if ok else "NICHT UEBERNOMMEN"
-    log(f"[{'OK' if ok else '!!'}] {label}: original={orig}  gesetzt={test_value}  gelesen={got}"
-        f"  -> {status}; zurueck={back} {'(wiederhergestellt)' if restored else '(!! NICHT wiederhergestellt)'}")
-    RESULTS.append((label, status + ("" if restored else ", Original NICHT wiederhergestellt")))
+    status = "OK" if ok else "NOT APPLIED"
+    log(f"[{'OK' if ok else '!!'}] {label}: original={orig}  set={test_value}  read={got}"
+        f"  -> {status}; back={back} {'(restored)' if restored else '(!! NOT restored)'}")
+    RESULTS.append((label, status + ("" if restored else ", original NOT restored")))
 
 
 def sweep_test(dev):
@@ -79,28 +79,28 @@ def sweep_test(dev):
     time.sleep(1)
     back = dev.try_query(":INITiate:CONTinuous?")
     ok = (off or "").strip() in ("0", "OFF") and alive
-    log(f"[{'OK' if ok else '!!'}] Einzelsweep: CONT OFF -> {off}, INIT:IMM, Geraet antwortet={alive}, "
-        f"zurueck CONT -> {back}")
-    RESULTS.append(("Einzelsweep (INIT:CONT OFF + INIT:IMM)", "OK" if ok else "FEHLER"))
+    log(f"[{'OK' if ok else '!!'}] Single sweep: CONT OFF -> {off}, INIT:IMM, instrument responds={alive}, "
+        f"back CONT -> {back}")
+    RESULTS.append(("Single sweep (INIT:CONT OFF + INIT:IMM)", "OK" if ok else "ERROR"))
 
 
 def test_vna(dev):
-    log("\n=== VNA-Modus (MWVNA)")
+    log("\n=== VNA mode (MWVNA)")
     start = num(dev.query(":SENSe:FREQuency:STARt?"))
     stop = num(dev.query(":SENSe:FREQuency:STOP?"))
     span = stop - start
-    check(dev, "VNA Startfrequenz", ":SENSe:FREQuency:STARt", f"{start + span * 0.1:.0f}", tol=1e-4)
-    check(dev, "VNA Stoppfrequenz", ":SENSe:FREQuency:STOP", f"{stop - span * 0.1:.0f}", tol=1e-4)
+    check(dev, "VNA start frequency", ":SENSe:FREQuency:STARt", f"{start + span * 0.1:.0f}", tol=1e-4)
+    check(dev, "VNA stop frequency", ":SENSe:FREQuency:STOP", f"{stop - span * 0.1:.0f}", tol=1e-4)
     pts = int(num(dev.query(":SENSe:SWEep:POINts?")))
-    check(dev, "VNA Punkte", ":SENSe:SWEep:POINts", "101" if pts != 101 else "201", tol=0)
+    check(dev, "VNA points", ":SENSe:SWEep:POINts", "101" if pts != 101 else "201", tol=0)
     ifbw = num(dev.query(":SENSe:SWEep:IFBW?"))
-    check(dev, "VNA IF-Bandbreite", ":SENSe:SWEep:IFBW", "1000" if ifbw != 1000 else "10000", tol=0)
+    check(dev, "VNA IF bandwidth", ":SENSe:SWEep:IFBW", "1000" if ifbw != 1000 else "10000", tol=0)
     sp = dev.query(":SENSe:TRACe1:SPARams?").strip('"')
-    check(dev, "VNA S-Parameter Spur 1", ":SENSe:TRACe1:SPARams", "S21" if sp != "S21" else "S11")
+    check(dev, "VNA S-parameter trace 1", ":SENSe:TRACe1:SPARams", "S21" if sp != "S21" else "S11")
     fmt = dev.query(":CALCulate1:FORMat?").strip('"')
-    check(dev, "VNA Darstellung (Format)", ":CALCulate1:FORMat", "PHASe" if fmt.upper() != "PHAS" else "LMAG")
+    check(dev, "VNA display format", ":CALCulate1:FORMat", "PHASe" if fmt.upper() != "PHAS" else "LMAG")
     sweep_test(dev)
-    # Ueber die Programmfunktion vna_setup (wie Oberflaeche), danach zurueck
+    # Via the library function vna_setup (as the GUI does), then restore
     o = {k: dev.query(q) for k, q in (("start", ":SENSe:FREQuency:STARt?"),
                                        ("stop", ":SENSe:FREQuency:STOP?"),
                                        ("points", ":SENSe:SWEep:POINts?"))}
@@ -108,11 +108,11 @@ def test_vna(dev):
     time.sleep(2)
     f, y = dev.vna_read()
     ok = len(y) == 101 and abs(f[0] - 100e6) < 1e3 and abs(f[-1] - 1e9) < 1e3
-    log(f"[{'OK' if ok else '!!'}] vna_setup(100 MHz..1 GHz, 101 Pkt) -> {len(y)} Punkte, "
+    log(f"[{'OK' if ok else '!!'}] vna_setup(100 MHz..1 GHz, 101 pts) -> {len(y)} points, "
         f"{f[0]/1e6:.3f}..{f[-1]/1e6:.3f} MHz")
-    RESULTS.append(("vna_setup + vna_read", "OK" if ok else "FEHLER"))
+    RESULTS.append(("vna_setup + vna_read", "OK" if ok else "ERROR"))
     dev.vna_setup(start=num(o["start"]), stop=num(o["stop"]), points=int(num(o["points"])))
-    log(f"  zurueckgesetzt auf {o}")
+    log(f"  restored to {o}")
 
 
 def spa_snapshot(dev):
@@ -120,7 +120,7 @@ def spa_snapshot(dev):
 
 
 def spa_restore(dev, snap):
-    """Stellt den kompletten SPA-Zustand wieder her (Span-Aenderungen verschieben sonst Center)."""
+    """Restores the complete SPA state (span changes would otherwise shift the center)."""
     st, tr = snap
     order = ["Start Freq", "Stop Freq", "Reference Level", "Scale", "Auto Atten", "Atten Lvl", "Pre Amp",
              "Auto RBW", "RBW", "Auto VBW", "VBW", "Detection", "# of Averages", "Continuous"]
@@ -136,8 +136,8 @@ def spa_restore(dev, snap):
         dev.spa_set(k, v)
         time.sleep(0.4)
     for n, t in tr.items():
-        # Reihenfolge: View, Write, dann Operation (# of Averages ist schon gesetzt,
-        # das Setzen der Mittelungszahl schaltet Trace A sonst auf Average)
+        # Order: View, Write, then Operation (# of Averages is already set;
+        # setting the average count switches Trace A to Average otherwise)
         if t["view"] is not None:
             dev.trace_view(n, t["view"])
             time.sleep(1.5)
@@ -146,23 +146,23 @@ def spa_restore(dev, snap):
             time.sleep(1.5)
         if t["operation"] and t["operation"].upper() != "NONE":
             dev.trace_operation(n, t["operation"])
-        time.sleep(1.5)  # Geraet braucht Zeit, schnelle Folgebefehle gehen sonst verloren
+        time.sleep(1.5)  # instrument needs time, fast follow-up commands get lost otherwise
     time.sleep(1)
     now = spa_snapshot(dev)
     diff = [k for k in st if k in now[0] and not same(now[0][k], st[k], 1e-4)]
-    log("SPA-Zustand wiederhergestellt" if not diff else f"!! SPA-Zustand weicht ab bei: {diff}")
+    log("SPA state restored" if not diff else f"!! SPA state differs in: {diff}")
 
 
 def test_spa(dev):
-    log("\n=== SPA-Modus")
+    log("\n=== SPA mode")
     start = num(dev.query(":SENSe:FREQuency:STARt?"))
     stop = num(dev.query(":SENSe:FREQuency:STOP?"))
     span = stop - start
-    check(dev, "SPA Startfrequenz", ":SENSe:FREQuency:STARt", f"{start + span * 0.1:.0f}", tol=1e-4)
-    check(dev, "SPA Stoppfrequenz", ":SENSe:FREQuency:STOP", f"{stop - span * 0.1:.0f}", tol=1e-4)
+    check(dev, "SPA start frequency", ":SENSe:FREQuency:STARt", f"{start + span * 0.1:.0f}", tol=1e-4)
+    check(dev, "SPA stop frequency", ":SENSe:FREQuency:STOP", f"{stop - span * 0.1:.0f}", tol=1e-4)
     cen = dev.try_query(":SENSe:FREQuency:CENTer?")
     if cen:
-        check(dev, "SPA Mittenfrequenz", ":SENSe:FREQuency:CENTer", f"{num(cen) + 1e6:.0f}", tol=1e-4)
+        check(dev, "SPA center frequency", ":SENSe:FREQuency:CENTer", f"{num(cen) + 1e6:.0f}", tol=1e-4)
     spn = dev.try_query(":SENSe:FREQuency:SPAN?")
     if spn:
         check(dev, "SPA Span", ":SENSe:FREQuency:SPAN", f"{num(spn) * 0.5:.0f}", tol=1e-3)
@@ -173,11 +173,11 @@ def test_spa(dev):
         check(dev, "SPA VBW", ":SENSe:BANDwidth:VIDeo", "3000" if num(vbw) != 3000 else "10000", tol=0)
     ref = dev.try_query(":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel?")
     if ref:
-        check(dev, "SPA Referenzpegel", ":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel",
+        check(dev, "SPA reference level", ":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel",
               f"{num(ref) - 10:.1f}", tol=1e-3)
     else:
-        log("[--] SPA Referenzpegel: Abfrage ohne Antwort")
-        RESULTS.append(("SPA Referenzpegel", "keine Abfrage"))
+        log("[--] SPA reference level: query got no reply")
+        RESULTS.append(("SPA reference level", "no query"))
     sweep_test(dev)
     o = {k: dev.query(q) for k, q in (("start", ":SENSe:FREQuency:STARt?"),
                                        ("stop", ":SENSe:FREQuency:STOP?"))}
@@ -185,11 +185,11 @@ def test_spa(dev):
     time.sleep(2)
     f, y = dev.spa_read()
     ok = abs(f[0] - (num(o["start"]) + 1e6)) < 1e3 and abs(f[-1] - (num(o["stop"]) - 1e6)) < 1e3
-    log(f"[{'OK' if ok else '!!'}] spa_setup(Start+1 MHz, Stopp-1 MHz) -> {len(y)} Punkte, "
+    log(f"[{'OK' if ok else '!!'}] spa_setup(start+1 MHz, stop-1 MHz) -> {len(y)} points, "
         f"{f[0]/1e6:.3f}..{f[-1]/1e6:.3f} MHz")
-    RESULTS.append(("spa_setup + spa_read", "OK" if ok else "FEHLER"))
+    RESULTS.append(("spa_setup + spa_read", "OK" if ok else "ERROR"))
     dev.spa_setup(start=num(o["start"]), stop=num(o["stop"]))
-    log(f"  zurueckgesetzt auf {o}")
+    log(f"  restored to {o}")
 
 
 def run_for_mode(dev, m):
@@ -202,28 +202,28 @@ def run_for_mode(dev, m):
         finally:
             spa_restore(dev, snap)
     else:
-        log(f"Modus {m}: keine Einstellungstests")
+        log(f"Mode {m}: no settings tests")
 
 
 dev = M2036C(DEFAULT_ADDRESS, 20000)
-log("Geraet:", dev.idn())
+log("Instrument:", dev.idn())
 first = dev.mode().strip('"').upper()
-log("Startmodus:", first)
+log("Start mode:", first)
 SNAP = None
 run_for_mode(dev, first)
 if "--both" in sys.argv:
     other = "SPA" if first == "MWVNA" else "MWVNA"
-    log(f"\nWechsle nach {other} ...")
+    log(f"\nSwitching to {other} ...")
     if first == "SPA":
-        SNAP = spa_snapshot(dev)  # Stand nach eigenem Test, wird nach Rueckwechsel wieder gesetzt
+        SNAP = spa_snapshot(dev)  # state after own test, restored after switching back
     dev.set_mode(other)
     run_for_mode(dev, other)
-    log(f"\nWechsle zurueck nach {first} ...")
+    log(f"\nSwitching back to {first} ...")
     dev.set_mode(first)
     if SNAP:
         spa_restore(dev, SNAP)
-log("Endmodus:", dev.mode())
-log("\n=== Zusammenfassung")
+log("End mode:", dev.mode())
+log("\n=== Summary")
 for k, v in RESULTS:
     log(f"  {k:<42} {v}")
 dev.close()

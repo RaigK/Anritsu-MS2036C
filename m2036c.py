@@ -1,31 +1,31 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-m2036c.py - Fernsteuerung und Dateizugriff fuer den Anritsu VNA Master M2036C
-(Vektor-Netzwerkanalysator + Spektrumanalysator) ueber USB/VISA mit PyVISA.
+m2036c.py - Remote control and file access for the Anritsu VNA Master MS2036C
+(vector network analyzer + spectrum analyzer) over USB/VISA with PyVISA.
 
-Version 0.4 (02.12.2026: am Geraet getestet, siehe ANLEITUNG.md Abschnitt 4)
+Version 0.4 (2026-12-02: tested on the instrument, see GUIDE.md section 4)
 
-Befehls-Kennzeichnung im Code:
-  [HB]  = so im Anritsu VNA-Master-Programmierhandbuch beschrieben
-          (10450-00031, MS20xxB-Familie, MMEMory-Kapitel)
-  [ANN] = Annahme / uebliche Anritsu-SCPI-Syntax, am M2036C noch zu pruefen
+Command tags in the code:
+  [HB]  = as described in the Anritsu VNA Master programming manual
+          (10450-00031, MS20xxB family, MMEMory chapter)
+  [ANN] = assumption / usual Anritsu SCPI syntax, still to be verified on the MS2036C
 
-Beispiele (Windows-Eingabeaufforderung):
+Examples (Windows command prompt):
   python m2036c.py idn
   python m2036c.py modes
   python m2036c.py mode VNA
   python m2036c.py vna --start 1e6 --stop 6e9 --points 401 --param S11 --csv s11.csv
-  python m2036c.py spa --start 100e6 --stop 3e9 --rbw 100e3 --csv spektrum.csv
-  python m2036c.py monitor --interval 5 --count 60 --traces 1,2 --xlsx verlauf.xlsx
-  python m2036c.py screenshot bild.jpg
+  python m2036c.py spa --start 100e6 --stop 3e9 --rbw 100e3 --csv spectrum.csv
+  python m2036c.py monitor --interval 5 --count 60 --traces 1,2 --xlsx log.xlsx
+  python m2036c.py screenshot screen.jpg
   python m2036c.py ls
   python m2036c.py ls --usb
-  python m2036c.py get "trace.spa" ordner\\trace.spa
-  python m2036c.py put lokal.stp "lokal.stp"          (experimentell)
+  python m2036c.py get "trace.spa" folder\\trace.spa
+  python m2036c.py put local.stp "local.stp"          (experimental)
   python m2036c.py rm "trace.spa"
   python m2036c.py scpi "*IDN?"
-  python m2036c.py shell                               (interaktive SCPI-Konsole)
+  python m2036c.py shell                               (interactive SCPI console)
 """
 
 import argparse
@@ -38,16 +38,16 @@ import time
 try:
     import pyvisa
 except ImportError:  # pragma: no cover
-    sys.exit("PyVISA fehlt. Installieren mit:  pip install pyvisa")
+    sys.exit("PyVISA is missing. Install with:  pip install pyvisa")
 
-# ANPASSEN: VISA-Adresse des eigenen Geraets eintragen. Sie enthaelt die Seriennummer
-# und wird mit "python m2036c.py list" angezeigt (Anritsu = 0x0B5B). Alternativ beim Aufruf
-# --addr "USB0::..." angeben oder in der Oberflaeche "Search" verwenden.
-DEFAULT_ADDRESS = "USB0::0x0B5B::0xFFF9::SERIENNUMMER::0::INSTR"
+# ADJUST: enter the VISA address of your own instrument. It contains the serial number
+# and is shown by "python m2036c.py list" (Anritsu = 0x0B5B). Alternatively pass
+# --addr "USB0::..." on every call or use "Search" in the user interface.
+DEFAULT_ADDRESS = "USB0::0x0B5B::0xFFF9::SERIALNUMBER::0::INSTR"
 
 
 class M2036C:
-    """Duenne Schicht ueber PyVISA fuer den Anritsu M2036C."""
+    """Thin layer over PyVISA for the Anritsu MS2036C."""
 
     def __init__(self, address=DEFAULT_ADDRESS, timeout_ms=20000, backend="", verbose=False):
         self.verbose = verbose
@@ -66,9 +66,9 @@ class M2036C:
 
     def sync(self):
         """
-        Alte, nicht abgeholte Antworten verwerfen. Beobachtet 02.12.2026: Nach einer
-        abgebrochenen Abfrage lieferte das Geraet spaeter deren Antwort aus, so dass alle
-        folgenden Antworten um eins verschoben waren (z.B. *IDN?-Text statt Modus).
+        Discard old replies that were never read. Observed 2026-12-02: after an aborted
+        query the instrument delivered its reply later, so all following replies were
+        shifted by one (e.g. *IDN? text instead of the mode).
         """
         try:
             self.inst.clear()
@@ -81,15 +81,15 @@ class M2036C:
                 try:
                     self.inst.read_raw()
                 except Exception:
-                    break  # Puffer leer
+                    break  # buffer empty
         finally:
             self.inst.timeout = old
 
     def reconnect(self, wait_s=90):
         """
-        USB-Verbindung neu oeffnen. Noetig nach Moduswechsel oder Neustart des Geraets:
-        Das Geraet meldet sich dabei am USB neu an, der alte VISA-Handle wird ungueltig
-        (VI_ERROR_SYSTEM_ERROR / keine Antworten mehr).
+        Reopen the USB connection. Needed after a mode change or an instrument restart:
+        the instrument re-registers on USB and the old VISA handle becomes invalid
+        (VI_ERROR_SYSTEM_ERROR / no more replies).
         """
         try:
             self.inst.close()
@@ -106,16 +106,16 @@ class M2036C:
                 self.inst.timeout = old
                 self.sync()
                 return True
-            except Exception as exc:  # Geraet noch nicht wieder da
+            except Exception as exc:  # instrument not back yet
                 last = exc
                 try:
                     self.inst.close()
                 except Exception:
                     pass
                 time.sleep(3)
-        raise ConnectionError(f"Geraet nach {wait_s} s nicht wieder erreichbar: {last}")
+        raise ConnectionError(f"Instrument not reachable again after {wait_s} s: {last}")
 
-    # ------------------------------------------------------------ Basis
+    # ------------------------------------------------------------ Basics
     def close(self):
         try:
             self.inst.close()
@@ -137,7 +137,7 @@ class M2036C:
         if self.verbose:
             print(">>", cmd)
         ans = self.inst.query(cmd).strip()
-        # Das Geraet setzt Antworten wie *IDN? in Anfuehrungszeichen
+        # The instrument puts replies such as *IDN? in quotes
         if len(ans) >= 2 and ans[0] == '"' and ans[-1] == '"' and ans.count('"') == 2:
             ans = ans[1:-1]
         if self.verbose:
@@ -145,13 +145,13 @@ class M2036C:
         return ans
 
     def query_block(self, cmd):
-        """Liest einen IEEE-488.2-Binaerblock (#AX...) als bytes."""
+        """Reads an IEEE 488.2 binary block (#AX...) as bytes."""
         if self.verbose:
-            print(">>", cmd, "(binaer)")
+            print(">>", cmd, "(binary)")
         data = self.inst.query_binary_values(
             cmd, datatype="B", container=bytes, header_fmt="ieee", expect_termination=False
         )
-        # Restliches Zeilenende nach dem Block verwerfen, falls vorhanden
+        # Discard a trailing line end after the block, if present
         try:
             old = self.inst.timeout
             self.inst.timeout = 200
@@ -163,14 +163,14 @@ class M2036C:
         return data
 
     def try_query(self, cmd, timeout_ms=3000):
-        """Abfrage mit kurzem Timeout. Bei Timeout: Schnittstelle leeren, None zurueck."""
+        """Query with a short timeout. On timeout: clear the interface and return None."""
         old = self.inst.timeout
         self.inst.timeout = timeout_ms
         try:
             return self.query(cmd)
         except pyvisa.errors.VisaIOError:
             if self.verbose:
-                print("<< (keine Antwort)")
+                print("<< (no reply)")
             try:
                 self.inst.clear()
             except Exception:
@@ -181,41 +181,41 @@ class M2036C:
 
     def opc(self, wait_s=1.0):
         """
-        Auf Befehlsende warten. Getestet 02.12.2026: Das M2036C (FW 4.70) kennt
-        *OPC? und :SYSTem:ERRor? nicht (keine Antwort). Laut Handbuch werden nur
-        *IDN? und *RST unterstuetzt. Darum nur eine feste Pause.
+        Wait for a command to finish. Tested 2026-12-02: the MS2036C (FW 4.70) does not
+        know *OPC? or :SYSTem:ERRor? (no reply). According to the manual only *IDN? and
+        *RST are supported. Therefore just a fixed pause.
         """
         time.sleep(wait_s)
         return None
 
     def check_errors(self):
         """
-        Das Geraet hat keine abfragbare Fehlerwarteschlange (:SYSTem:ERRor? ohne Antwort).
-        Ersatz: pruefen, ob es noch auf *IDN? antwortet.
+        The instrument has no queryable error queue (:SYSTem:ERRor? gives no reply).
+        Substitute: check whether it still answers *IDN?.
         """
-        return [] if self.try_query("*IDN?", 3000) is not None else ["Geraet antwortet nicht mehr"]
+        return [] if self.try_query("*IDN?", 3000) is not None else ["instrument no longer responds"]
 
     def idn(self):
         return self.query("*IDN?")
 
-    # ------------------------------------------------------------ Modi
+    # ------------------------------------------------------------ Modes
     def modes(self):
-        """Getestet: Liste der Betriebsarten."""
+        """Tested: list of operating modes."""
         return self.query(":INSTrument:CATalog:FULL?")
 
     def mode(self):
-        """Getestet: :INSTrument:SELect? -> SPA bzw. MWVNA. Bei unplausibler Antwort neu synchronisieren."""
+        """Tested: :INSTrument:SELect? -> SPA or MWVNA. Resynchronizes on an implausible reply."""
         for _ in range(3):
             ans = self.query(":INSTrument:SELect?").strip('"')
             if ans and "," not in ans and len(ans) < 20:
                 return ans
             self.sync()
-        raise RuntimeError(f"Unplausible Modus-Antwort vom Geraet: {ans!r}")
+        raise RuntimeError(f"Implausible mode reply from instrument: {ans!r}")
 
     def mode_catalog(self):
         """
-        Getestet: :INSTrument:CATalog:FULL? -> "SPA"1,"HI_PM"10,"MWVNA"26
-        Gibt {"SPA": 1, "HI_PM": 10, "MWVNA": 26} zurueck.
+        Tested: :INSTrument:CATalog:FULL? -> "SPA"1,"HI_PM"10,"MWVNA"26
+        Returns {"SPA": 1, "HI_PM": 10, "MWVNA": 26}.
         """
         import re
         for _ in range(3):
@@ -223,43 +223,42 @@ class M2036C:
             if cat:
                 return cat
             self.sync()
-        raise RuntimeError("Modusliste (:INSTrument:CATalog:FULL?) ist leer")
+        raise RuntimeError("Mode list (:INSTrument:CATalog:FULL?) is empty")
 
     def set_mode(self, name, timeout_s=60):
         """
-        Betriebsart waehlen. Am M2036C: "SPA", "HI_PM", "MWVNA" (VNA heisst MWVNA).
-        :INSTrument:NSELect <nummer>. Am 02.12.2026 hat das Umschalten ueber die
-        Qt-Oberflaeche funktioniert, in einem anderen Test nicht. Darum wird danach
-        bis zu timeout_s Sekunden gewartet, bis das Geraet den neuen Modus meldet.
+        Select the operating mode. On the MS2036C: "SPA", "HI_PM", "MWVNA" (VNA is called MWVNA).
+        :INSTrument:NSELect <number>. The switch takes 30 to 45 s and the instrument
+        re-registers on USB, so the connection is reopened and the method waits up to
+        timeout_s seconds until the instrument reports the new mode.
         """
         cat = self.mode_catalog()
         key = name.upper()
         if key == "VNA" and "MWVNA" in cat:
             key = "MWVNA"
         if key not in cat:
-            raise ValueError(f"Unbekannte Betriebsart {name!r}. Vorhanden: {', '.join(cat)}")
+            raise ValueError(f"Unknown operating mode {name!r}. Available: {', '.join(cat)}")
         self.write(f":INSTrument:NSELect {cat[key]}")
         t0 = time.time()
-        time.sleep(5)  # Moduswechsel dauert am Handgeraet einige Sekunden
-        # Beobachtet: nach dem Umschalten antwortet die alte Verbindung nicht mehr,
-        # eine neue schon. Darum Verbindung neu oeffnen.
+        time.sleep(5)  # a mode change takes several seconds on the handheld
+        # Observed: after switching, the old connection no longer answers but a new
+        # one does. So reopen the connection.
         self.reconnect(wait_s=timeout_s)
         while time.time() - t0 < timeout_s + 30:
             cur = self.try_query(":INSTrument:SELect?", 3000)
-            if cur and "," in cur:  # verschobene Antwort -> neu synchronisieren
+            if cur and "," in cur:  # shifted reply -> resynchronize
                 self.sync()
                 continue
             if cur and cur.strip('"').upper() == key:
                 return cur
             time.sleep(2)
-        raise TimeoutError(f"Geraet meldet nach {timeout_s} s nicht den Modus {key}. "
-                           "Bitte Display pruefen oder am Geraet umschalten.")
+        raise TimeoutError(f"Instrument does not report mode {key} after {timeout_s} s. "
+                           "Please check the display or switch on the instrument.")
 
     # ------------------------------------------------------------ Sweep
     def single_sweep(self, wait_s=3.0):
         """
-        [ANN] Einzelsweep ausloesen. :INITiate:CONTinuous? antwortet (1), das Setzen ist
-        noch ungetestet. Da *OPC? fehlt, wird eine feste Zeit gewartet.
+        Trigger a single sweep (tested). Since *OPC? is missing, a fixed time is waited.
         """
         self.write(":INITiate:CONTinuous OFF")
         self.write(":INITiate:IMMediate")
@@ -271,8 +270,8 @@ class M2036C:
     # ------------------------------------------------------------ VNA
     def vna_setup(self, start=None, stop=None, points=None, param=None, ifbw=None, trace=1):
         """
-        VNA-Grundeinstellungen. Frequenzen in Hz. Die Abfrageformen sind getestet
-        (STARt?, STOP?, SWEep:POINts?, SWEep:IFBW?, TRACe1:SPARams?), das Setzen noch nicht.
+        Basic VNA settings. Frequencies in Hz. Setting and reading back is tested
+        (STARt, STOP, SWEep:POINts, SWEep:IFBW, TRACe1:SPARams).
         """
         if start is not None:
             self.write(f":SENSe:FREQuency:STARt {start}")
@@ -288,11 +287,11 @@ class M2036C:
 
     def vna_read(self, trace=1, raw=False):
         """
-        Liest die Messkurve (getestet 02.12.2026 im Modus MWVNA).
-        raw=False -> :CALCulate1:DATA? FDATa  (formatiert wie am Schirm, z.B. LMAG in dB)
-        raw=True  -> :CALCulate1:DATA? SDATa  (komplex, Re/Im im Wechsel)
-        Frequenzen kommen direkt vom Geraet: :SENSe:FREQuency:DATA?
-        Gibt (frequenzen, werte) zurueck.
+        Reads the measured trace (tested 2026-12-02 in MWVNA mode).
+        raw=False -> :CALCulate1:DATA? FDATa  (formatted as on screen, e.g. LMAG in dB)
+        raw=True  -> :CALCulate1:DATA? SDATa  (complex, alternating Re/Im)
+        Frequencies come directly from the instrument: :SENSe:FREQuency:DATA?
+        Returns (frequencies, values).
         """
         self.write(":FORMat:DATA ASCii")
         kind = "SDATa" if raw else "FDATa"
@@ -311,12 +310,12 @@ class M2036C:
         return freqs, vals
 
     def vna_format(self, trace=1):
-        """Getestet: :CALCulate1:FORMat? -> z.B. LMAG."""
+        """Tested: :CALCulate1:FORMat? -> e.g. LMAG."""
         return self.query(f":CALCulate{trace}:FORMat?")
 
     # ------------------------------------------------------------ SPA
     def spa_setup(self, start=None, stop=None, center=None, span=None, rbw=None, vbw=None, ref=None):
-        """[ANN] Spektrumanalysator-Grundeinstellungen. Frequenzen in Hz, ref in dBm."""
+        """Basic spectrum analyzer settings (tested). Frequencies in Hz, ref in dBm."""
         if center is not None:
             self.write(f":SENSe:FREQuency:CENTer {center}")
         if span is not None:
@@ -334,7 +333,7 @@ class M2036C:
         self.opc()
 
     def spa_read(self, trace=1):
-        """Getestet (SPA): :TRACe:DATA? 1 -> ASCII-Block #4..., Werte in dBm."""
+        """Tested (SPA): :TRACe:DATA? 1 -> ASCII block #4..., values in dBm."""
         self.write(":FORMat:DATA ASCii")
         start = float(self.query(":SENSe:FREQuency:STARt?"))
         stop = float(self.query(":SENSe:FREQuency:STOP?"))
@@ -342,31 +341,31 @@ class M2036C:
         vals = _parse_numbers(txt)
         return _linspace(start, stop, len(vals)), vals
 
-    # ------------------------------------------------------------ SPA: Einstellungen (Geraetebegriffe)
-    # Befehle aus dem Anritsu-Programmierhandbuch MS20xxB (10450-00031, Kap. 6), [HB-B].
-    # Am M2036C noch zu pruefen, ausser wo "getestet" steht.
+    # ------------------------------------------------------------ SPA: settings (instrument terms)
+    # Commands from the Anritsu programming manual MS20xxB (10450-00031, ch. 6), [HB-B].
+    # All set and read back successfully on the MS2036C (test_settings_live.py, 2026-12-02).
     SPA_SETTINGS = {
-        # Name (wie am Geraet)   : (Abfrage/Setzbefehl, Typ)
+        # Name (as on the instrument) : (query/set command, type)
         "Center Freq":    (":SENSe:FREQuency:CENTer", float),
         "Span":           (":SENSe:FREQuency:SPAN", float),
-        "Start Freq":     (":SENSe:FREQuency:STARt", float),     # getestet
-        "Stop Freq":      (":SENSe:FREQuency:STOP", float),      # getestet
+        "Start Freq":     (":SENSe:FREQuency:STARt", float),     # tested
+        "Stop Freq":      (":SENSe:FREQuency:STOP", float),      # tested
         "Reference Level": (":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel", float),
         "Scale":          (":DISPlay:WINDow:TRACe:Y:SCALe:PDIVision", float),
         "Atten Lvl":      (":SENSe:POWer:RF:ATTenuation", float),
         "Auto Atten":     (":SENSe:POWer:RF:ATTenuation:AUTO", bool),
         "Pre Amp":        (":SENSe:POWer:RF:GAIN:STATe", bool),
-        "RBW":            (":SENSe:BANDwidth:RESolution", float),  # Abfrage getestet
+        "RBW":            (":SENSe:BANDwidth:RESolution", float),  # tested
         "Auto RBW":       (":SENSe:BANDwidth:RESolution:AUTO", bool),
         "VBW":            (":SENSe:BANDwidth:VIDeo", float),
         "Auto VBW":       (":SENSe:BANDwidth:VIDeo:AUTO", bool),
         "Detection":      (":SENSe:DETector:FUNCtion", str),     # POS|RMS|NEG|SAMP
-        "# of Averages":  (":SENSe:AVERage:COUNt", int),        # getestet; schaltet Trace A auf Average!
-        "Continuous":     (":INITiate:CONTinuous", bool),         # Abfrage getestet
+        "# of Averages":  (":SENSe:AVERage:COUNt", int),        # tested; switches Trace A to Average!
+        "Continuous":     (":INITiate:CONTinuous", bool),         # tested
     }
 
     def spa_get_settings(self):
-        """Liest alle SPA-Einstellungen. Nicht beantwortete Abfragen fehlen im Ergebnis."""
+        """Reads all SPA settings. Queries without a reply are missing from the result."""
         out = {}
         for name, (cmd, typ) in self.SPA_SETTINGS.items():
             ans = self.try_query(cmd + "?", 3000)
@@ -387,14 +386,14 @@ class M2036C:
         return out
 
     def spa_set(self, name, value):
-        """Setzt eine SPA-Einstellung nach Geraetebegriff, z.B. spa_set("RBW", 30e3)."""
+        """Sets an SPA setting by its instrument term, e.g. spa_set("RBW", 30e3)."""
         cmd, typ = self.SPA_SETTINGS[name]
         if typ is bool:
             value = "ON" if value else "OFF"
         self.write(f"{cmd} {value}")
 
     # ------------------------------------------------------------ SPA: Trace A/B/C
-    # Trace A = 1, B = 2, C = 3. Befehle [HB-B], am M2036C noch zu pruefen.
+    # Trace A = 1, B = 2, C = 3. Commands [HB-B], tested on the MS2036C (test_trace_live.py).
     TRACE_OPS = {
         1: ["NORMal", "MAXHold", "MINHold", "AVERage"],   # Normal->A, Max Hold->A, Min Hold->A, Average->A
         2: ["MAXHold", "MINHold"],                        # Max Hold->B, Min Hold->B
@@ -402,7 +401,7 @@ class M2036C:
     }
 
     def trace_state(self, n):
-        """Zustand von Trace n (1=A, 2=B, 3=C): View/Blank, Write/Hold, Operation."""
+        """State of trace n (1=A, 2=B, 3=C): View/Blank, Write/Hold, Operation."""
         disp = self.try_query(f":TRACe{n}:DISPlay:STATe?", 3000)
         wr = self.try_query(f":TRACe{n}:WRITe:STATe?", 3000)
         op = self.try_query(f":TRACe{n}:OPERation?", 3000)
@@ -413,19 +412,19 @@ class M2036C:
         }
 
     def trace_view(self, n, on=True):
-        """View (on) bzw. Blank (off) fuer Trace n. Macht die Spur auch aktiv."""
+        """View (on) or Blank (off) for trace n. Also makes the trace active."""
         self.write(f":TRACe{n}:DISPlay:STATe {'ON' if on else 'OFF'}")
 
     def trace_write(self, n, on=True):
-        """Write (on) bzw. Hold (off) fuer Trace n."""
+        """Write (on) or Hold (off) for trace n."""
         self.write(f":TRACe{n}:WRITe:STATe {'ON' if on else 'OFF'}")
 
     def trace_operation(self, n, op):
-        """Trace-Operation, z.B. trace_operation(1, "MAXHold") = Max Hold->A."""
+        """Trace operation, e.g. trace_operation(1, "MAXHold") = Max Hold->A."""
         self.write(f":TRACe{n}:OPERation {op}")
 
     def trace_copy(self, dst):
-        """A->B (dst=2) bzw. A->C (dst=3)."""
+        """A->B (dst=2) or A->C (dst=3)."""
         self.write(f":TRACe:COPY TRACE1,TRACE{dst}")
 
     def trace_exchange(self):
@@ -433,7 +432,7 @@ class M2036C:
         self.write(":TRACe:EXCHange TRACE2,TRACE3")
 
     def trace_preamble(self, n=1):
-        """Kopfdaten einer Spur (CENTER_FREQ, RBW, TRACE_MODE ...) als dict."""
+        """Header data of a trace (CENTER_FREQ, RBW, TRACE_MODE ...) as dict."""
         txt = self.try_query(f":TRACe:PREamble? {n}", 5000) or ""
         if txt.startswith("#"):
             nd = int(txt[1])
@@ -445,23 +444,23 @@ class M2036C:
                 out[k.strip()] = v.strip()
         return out
 
-    # ------------------------------------------------------------ Dateien
+    # ------------------------------------------------------------ Files
     def set_storage(self, where="INTernal"):
-        """[HB] :MMEMory:MSIS INTernal|USB - Speicherort fuer Fernsteuerung."""
+        """[HB] :MMEMory:MSIS INTernal|USB - storage location for remote control."""
         self.write(f":MMEMory:MSIS {where}")
 
     def storage(self):
-        """[HB] :MMEMory:MSIS? -> INT oder USB."""
+        """[HB] :MMEMory:MSIS? -> INT or USB."""
         return self.query(":MMEMory:MSIS?")
 
     def list_dir(self, directory="Internal"):
         """
-        [HB] MMEM:DIR? "<verzeichnis>" - nicht rekursiv.
-        Pfad mit "/" trennen, Gross/Klein beachten, intern beginnt mit "Internal".
-        Eintraege: name typ zeitstempel(s seit 1970) [groesse]
-        Gibt Liste von dicts zurueck.
+        [HB] MMEM:DIR? "<directory>" - not recursive.
+        Separate paths with "/", mind upper/lower case, internal starts with "Internal".
+        Entries: name type timestamp(s since 1970) [size]
+        Returns a list of dicts.
         """
-        # Antwort ist mehrzeilig (\r\n) -> komplett roh lesen (USBTMC liefert bis EOM)
+        # Reply spans several lines (\r\n) -> read it raw (USBTMC delivers up to EOM)
         self.write(f':MMEMory:DIRectory? "{directory}"')
         txt = self.inst.read_raw().decode("latin-1", errors="replace")
         entries = []
@@ -473,7 +472,7 @@ class M2036C:
         return entries
 
     def read_file(self, filename):
-        """[HB] :MMEMory:DATA? "<datei.ext>" -> bytes. Max. ca. 512 kB (SPA-Modus: 256 kB)."""
+        """[HB] :MMEMory:DATA? "<file.ext>" -> bytes. Max. about 512 kB (SPA mode: 256 kB)."""
         return self.query_block(f':MMEMory:DATA? "{filename}"')
 
     def download(self, filename, local_path=None):
@@ -488,9 +487,9 @@ class M2036C:
 
     def upload(self, local_path, filename=None):
         """
-        EXPERIMENTELL [ANN]: :MMEMory:DATA "<name>",#<block>
-        Das Handbuch dokumentiert nur die Abfrage (DATA?), nicht das Schreiben.
-        Ob das Geraet den Befehl annimmt, zeigt check_errors() danach.
+        EXPERIMENTAL [ANN]: :MMEMory:DATA "<name>",#<block>
+        The manual documents only the query (DATA?), not writing.
+        check_errors() afterwards shows whether the instrument accepted the command.
         """
         filename = filename or os.path.basename(local_path)
         with open(local_path, "rb") as f:
@@ -502,24 +501,24 @@ class M2036C:
         return len(data)
 
     def delete(self, filename):
-        """[HB] :MMEMory:DELete "<datei.ext>" (im aktuellen Speicherort)."""
+        """[HB] :MMEMory:DELete "<file.ext>" (in the current storage location)."""
         self.write(f':MMEMory:DELete "{filename}"')
         self.opc()
 
     def copy_all(self, destination="USB"):
-        """[HB] Alles von intern nach USB (oder umgekehrt) kopieren. Landet auf USB im Ordner 'usr'."""
+        """[HB] Copy everything from internal to USB (or back). Ends up on USB in folder 'usr'."""
         self.write(f":MMEMory:MSIS:DESTination {destination}")
         self.write(":MMEMory:MSIS:COPY")
         self.opc()
 
     def save_screenshot_on_device(self, name="screen"):
-        """[HB] :MMEMory:STORe:JPEG "<name>" (ohne Endung, .jpg wird angehaengt)."""
+        """[HB] :MMEMory:STORe:JPEG "<name>" (without extension, .jpg is appended)."""
         self.write(f':MMEMory:STORe:JPEG "{name}"')
-        time.sleep(2)  # kein *OPC? hier, das blieb im Test ohne Antwort
+        time.sleep(2)  # no *OPC? here, it got no reply in the test
         return name + ".jpg"
 
     def wait_for_file(self, filename, directory="Internal", timeout_s=30):
-        """Wartet, bis die Datei im Verzeichnis auftaucht und ihre Groesse stabil ist."""
+        """Waits until the file appears in the directory and its size is stable."""
         last = None
         t0 = time.time()
         while time.time() - t0 < timeout_s:
@@ -533,9 +532,9 @@ class M2036C:
                 return size
             last = size
             time.sleep(1)
-        raise TimeoutError(f"{filename} ist nach {timeout_s} s nicht auf dem Geraet erschienen")
+        raise TimeoutError(f"{filename} did not appear on the instrument within {timeout_s} s")
 
-    # Varianten fuer den SPA-Modus, in dem der Standardbefehl keine Datei anlegt [ANN]
+    # Variants for SPA mode, in case the standard command creates no file [ANN]
     SPA_JPEG_VARIANTS = [
         ':MMEMory:STORe:JPEG "{name}.jpg"',
         ':MMEMory:STORe:JPEG {name}',
@@ -544,10 +543,9 @@ class M2036C:
 
     def screenshot_bytes(self, keep_on_device=False):
         """
-        Bildschirmfoto holen und als JPEG-Bytes zurueckgeben.
-        Getestet: funktioniert im VNA-Modus (MWVNA) und im Power-Meter-Modus (HI_PM).
-        Im SPA-Modus legte :MMEMory:STORe:JPEG "name" keine Datei an; dort werden
-        weitere Schreibweisen probiert.
+        Take a screenshot and return it as JPEG bytes.
+        Tested: works in VNA (MWVNA), Power Meter (HI_PM) and SPA mode (about 8 s).
+        If the standard command creates no file in SPA mode, other spellings are tried.
         """
         self.set_storage("INTernal")
         name = "pc_" + _dt.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -566,27 +564,27 @@ class M2036C:
                 except TimeoutError:
                     continue
             else:
-                raise RuntimeError("Im SPA-Modus legt das Geraet per Fernsteuerung kein "
-                                   "Bildschirmfoto an. Im VNA- und Power-Meter-Modus geht es.")
+                raise RuntimeError("In SPA mode the instrument did not create a screenshot "
+                                   "via remote control. It works in VNA and Power Meter mode.")
         data = self.read_file(devfile)
         if not keep_on_device:
             self.delete(devfile)
         return data
 
     def screenshot(self, local_path="screenshot.jpg", keep_on_device=False):
-        """Bildschirmfoto holen und lokal speichern."""
+        """Take a screenshot and save it locally."""
         data = self.screenshot_bytes(keep_on_device)
         with open(local_path, "wb") as f:
             f.write(data)
         return local_path, len(data)
 
     def save_trace(self, name):
-        """[HB] :MMEMory:STORe:TRACe 0,"<name>" (ohne Endung; ueberschreibt NICHT)."""
+        """[HB] :MMEMory:STORe:TRACe 0,"<name>" (without extension; does NOT overwrite)."""
         self.write(f':MMEMory:STORe:TRACe 0,"{name}"')
         self.opc()
 
     def save_setup(self, name):
-        """[HB] :MMEMory:STORe:STATe 0,"<name>" (ohne Endung)."""
+        """[HB] :MMEMory:STORe:STATe 0,"<name>" (without extension)."""
         self.write(f':MMEMory:STORe:STATe 0,"{name}"')
         self.opc()
 
@@ -596,9 +594,9 @@ class M2036C:
         self.opc()
 
     def load_trace(self, filename, close_window=True):
-        """[HB] :MMEMory:LOAD:TRACe 1,"<name>.<ext>" (Geraet muss im passenden Modus sein).
-        Danach zeigt das Geraet das Auswahlfenster "Recall Spa Trace"; close_window schliesst es
-        mit :SYSTem:WINDow:CLOSe (laut Handbuch S. 8-16, am Geraet noch ungetestet)."""
+        """[HB] :MMEMory:LOAD:TRACe 1,"<name>.<ext>" (instrument must be in the matching mode).
+        Afterwards the instrument shows the selection window "Recall Spa Trace"; close_window closes
+        it with :SYSTem:WINDow:CLOSe (manual p. 8-16, not yet confirmed on the instrument)."""
         self.write(f':MMEMory:LOAD:TRACe 1,"{filename}"')
         self.opc()
         if close_window:
@@ -606,14 +604,14 @@ class M2036C:
             self.close_window()
 
     def close_window(self):
-        """:SYSTem:WINDow:CLOSe - schliesst ein offenes Info-/Auswahlfenster (wie Shift-Esc)."""
+        """:SYSTem:WINDow:CLOSe - closes an open info/selection window (like Shift-Esc)."""
         self.write(":SYSTem:WINDow:CLOSe")
 
 
-# ---------------------------------------------------------------- Hilfen
+# ---------------------------------------------------------------- Helpers
 def _parse_numbers(txt):
     txt = txt.strip()
-    if txt.startswith("#"):  # Falls doch ein ASCII-Block mit Header kommt
+    if txt.startswith("#"):  # in case an ASCII block with header arrives
         nd = int(txt[1])
         txt = txt[2 + nd:]
     return [float(x) for x in txt.replace(";", ",").split(",") if x.strip()]
@@ -629,7 +627,7 @@ def _linspace(a, b, n):
 def _parse_dir_line(line):
     parts = line.split(" ")
     entry = {"raw": line, "name": line, "type": "", "time": None, "size": None}
-    # Von rechts parsen, damit Namen mit Leerzeichen funktionieren
+    # Parse from the right so names with spaces work
     try:
         if len(parts) >= 4 and parts[-1].isdigit() and parts[-2].isdigit():
             entry.update(name=" ".join(parts[:-3]), type=parts[-3],
@@ -638,14 +636,14 @@ def _parse_dir_line(line):
             entry.update(name=" ".join(parts[:-2]), type=parts[-2], time=int(parts[-1]))
     except ValueError:
         pass
-    # Getestet: Typ ist die Dateiendung (z.B. "mna", "spa", "jpg") oder "DIR"
+    # Tested: type is the file extension (e.g. "mna", "spa", "jpg") or "DIR"
     t = entry["type"]
     entry["is_dir"] = t.upper() == "DIR"
     entry["file"] = entry["name"] if (entry["is_dir"] or not t) else f"{entry['name']}.{t}"
     return entry
 
 
-def write_csv(path, freqs, vals, header=("Frequenz_Hz", "Wert")):
+def write_csv(path, freqs, vals, header=("Frequency_Hz", "Value")):
     with open(path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f, delimiter=";")
         if vals and isinstance(vals[0], complex):
@@ -660,12 +658,12 @@ def write_csv(path, freqs, vals, header=("Frequenz_Hz", "Wert")):
 
 def parse_trace_file(data):
     """
-    Liest eine Anritsu-Messdatei (.spa u.a., Text mit Abschnitten "# Begin TRACE A Data"
-    und Zeilen "P_n=<Wert> , <Freq> MHz"). data: bytes oder str.
-    Rueckgabe: {"header": {...}, "setup": {...Trace A Setup...}, "traces": {"A": (f_Hz, werte), ...}}
-    Getestet 02.12.2026 mit einer .spa-Datei vom MS2036C (Trace A und B, je 551 Punkte).
-    Hintergrund: Nach :MMEMory:LOAD:TRACe zeigt das Geraet die Kurve an, per SCPI
-    (:TRACe:DATA?) kommt aber weiter die Live-Kurve. Darum wird die Datei selbst gelesen.
+    Reads an Anritsu measurement file (.spa etc., text with sections "# Begin TRACE A Data"
+    and lines "P_n=<value> , <freq> MHz"). data: bytes or str.
+    Returns: {"header": {...}, "setup": {...Trace A setup...}, "traces": {"A": (f_Hz, values), ...}}
+    Tested 2026-12-02 with an .spa file from the MS2036C (Trace A and B, 551 points each).
+    Background: after :MMEMory:LOAD:TRACe the instrument displays the trace, but SCPI
+    (:TRACe:DATA?) keeps returning the live trace. Therefore the file itself is read.
     """
     import re
     if isinstance(data, bytes):
@@ -711,19 +709,19 @@ def parse_trace_file(data):
 
 def write_xlsx(path, traces, info=None, records=None, markers=None):
     """
-    Speichert Spuren als Excel-Datei (.xlsx, braucht: pip install openpyxl).
-    traces : {Name: (freqs_Hz, values, unit)}  -> Blatt "Traces" mit Diagramm
-    info   : {Schluessel: Wert}                 -> Blatt "Info" (Geraet, Modus, Einstellungen)
-    records: [(datetime, {Name: (freqs, values, unit)}), ...] aus Auto Read
-             -> je Spur ein Blatt "Rec <Name>" (eine Spalte pro Messung) und Blatt "Rec Peaks"
-    markers: [(Marker, Spur, Freq_MHz, Wert), ...] -> Blatt "Markers"
+    Saves traces as an Excel file (.xlsx, needs: pip install openpyxl).
+    traces : {name: (freqs_Hz, values, unit)}  -> sheet "Traces" with chart
+    info   : {key: value}                       -> sheet "Info" (instrument, mode, settings)
+    records: [(datetime, {name: (freqs, values, unit)}), ...] from Auto Read
+             -> one sheet "Rec <name>" per trace (one column per read) and sheet "Rec Peaks"
+    markers: [(marker, trace, freq_MHz, value), ...] -> sheet "Markers"
     """
     try:
         from openpyxl import Workbook
         from openpyxl.chart import ScatterChart, Reference, Series
         from openpyxl.styles import Font
     except ImportError as exc:
-        raise RuntimeError("Fuer Excel bitte installieren:  pip install openpyxl") from exc
+        raise RuntimeError("For Excel export please install:  pip install openpyxl") from exc
     bold = Font(bold=True)
     wb = Workbook()
     ws = wb.active
@@ -733,7 +731,7 @@ def write_xlsx(path, traces, info=None, records=None, markers=None):
     def _real(v):
         return abs(v) if isinstance(v, complex) else v
 
-    # Spalten: Frequenz [MHz] | Wert ... ; gleiche Frequenzraster teilen sich eine Frequenzspalte
+    # Columns: Frequency [MHz] | value ... ; traces with the same frequency grid share one column
     col = 1
     series_refs = []
     groups = []
@@ -757,7 +755,7 @@ def write_xlsx(path, traces, info=None, records=None, markers=None):
             for i, v in enumerate(traces[n][1]):
                 ws.cell(i + 2, col, _real(v))
             series_refs.append((fcol, col, len(f), n))
-        col += 2  # Leerspalte zwischen Gruppen
+        col += 2  # empty column between groups
     ws.freeze_panes = "A2"
     for c in ws.columns:
         ws.column_dimensions[c[0].column_letter].width = 16
@@ -846,7 +844,7 @@ def write_xlsx(path, traces, info=None, records=None, markers=None):
 
 
 def read_current_traces(dev, mode=None, traces=(1,)):
-    """Liest die Spuren des aktuellen Modus: {Name: (f, y, unit)}."""
+    """Reads the traces of the current mode: {name: (f, y, unit)}."""
     m = (mode or dev.mode()).upper()
     out = {}
     for n in traces:
@@ -859,7 +857,7 @@ def read_current_traces(dev, mode=None, traces=(1,)):
             f, y = dev.spa_read(n)
             out[f"Trace {'ABC'[n - 1]}"] = (f, y, "dBm")
         else:
-            raise RuntimeError(f"Modus {m}: keine Spuren lesbar")
+            raise RuntimeError(f"Mode {m}: no traces readable")
     return out
 
 
@@ -873,56 +871,56 @@ def list_resources(backend=""):
 
 # ---------------------------------------------------------------- CLI
 def _cli():
-    p = argparse.ArgumentParser(description="Anritsu M2036C Fernsteuerung (PyVISA)")
-    p.add_argument("--addr", default=DEFAULT_ADDRESS, help="VISA-Adresse")
+    p = argparse.ArgumentParser(description="Anritsu MS2036C remote control (PyVISA)")
+    p.add_argument("--addr", default=DEFAULT_ADDRESS, help="VISA address")
     p.add_argument("--timeout", type=int, default=20000, help="Timeout in ms")
-    p.add_argument("--backend", default="", help='VISA-Backend, z.B. "@py" fuer pyvisa-py')
-    p.add_argument("-v", "--verbose", action="store_true", help="SCPI-Verkehr anzeigen")
+    p.add_argument("--backend", default="", help='VISA backend, e.g. "@py" for pyvisa-py')
+    p.add_argument("-v", "--verbose", action="store_true", help="show SCPI traffic")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("list", help="VISA-Geraete am PC auflisten")
-    sub.add_parser("idn", help="*IDN? abfragen")
-    sub.add_parser("modes", help="Verfuegbare Betriebsarten")
-    m = sub.add_parser("mode", help="Betriebsart abfragen/setzen")
+    sub.add_parser("list", help="list VISA instruments on this PC")
+    sub.add_parser("idn", help="query *IDN?")
+    sub.add_parser("modes", help="available operating modes")
+    m = sub.add_parser("mode", help="query/set operating mode")
     m.add_argument("name", nargs="?")
 
-    v = sub.add_parser("vna", help="VNA einstellen, Sweep, Kurve lesen")
+    v = sub.add_parser("vna", help="set up VNA, sweep, read trace")
     v.add_argument("--start", type=float)
     v.add_argument("--stop", type=float)
     v.add_argument("--points", type=int)
     v.add_argument("--ifbw", type=float)
     v.add_argument("--param", help="S11, S21, S12, S22")
     v.add_argument("--trace", type=int, default=1)
-    v.add_argument("--raw", action="store_true", help="komplexe Daten (Re/Im) statt formatiert")
-    v.add_argument("--csv", help="CSV-Datei")
-    v.add_argument("--xlsx", help="Excel-Datei (.xlsx)")
-    v.add_argument("--no-sweep", action="store_true", help="keinen Einzelsweep ausloesen")
+    v.add_argument("--raw", action="store_true", help="complex data (Re/Im) instead of formatted")
+    v.add_argument("--csv", help="CSV file")
+    v.add_argument("--xlsx", help="Excel file (.xlsx)")
+    v.add_argument("--no-sweep", action="store_true", help="do not trigger a single sweep")
 
-    s = sub.add_parser("spa", help="Spektrumanalysator einstellen, Spur lesen")
+    s = sub.add_parser("spa", help="set up spectrum analyzer, read trace")
     for a in ("--start", "--stop", "--center", "--span", "--rbw", "--vbw", "--ref"):
         s.add_argument(a, type=float)
     s.add_argument("--trace", type=int, default=1)
     s.add_argument("--csv")
-    s.add_argument("--xlsx", help="Excel-Datei (.xlsx)")
+    s.add_argument("--xlsx", help="Excel file (.xlsx)")
     s.add_argument("--no-sweep", action="store_true")
 
-    mo = sub.add_parser("monitor", help="Spuren automatisch wiederholt lesen und als Excel speichern")
-    mo.add_argument("--interval", type=float, default=5.0, help="Sekunden zwischen den Messungen")
-    mo.add_argument("--count", type=int, default=0, help="Anzahl Messungen (0 = bis Strg+C)")
-    mo.add_argument("--traces", default="1", help="Spurnummern, z.B. 1,2,3 (SPA: 1=A 2=B 3=C)")
-    mo.add_argument("--sweep", action="store_true", help="vor jeder Messung Einzelsweep")
-    mo.add_argument("--xlsx", default=None, help="Excel-Datei (Standard: monitor_DATUM.xlsx)")
+    mo = sub.add_parser("monitor", help="read traces repeatedly and save as Excel")
+    mo.add_argument("--interval", type=float, default=5.0, help="seconds between reads")
+    mo.add_argument("--count", type=int, default=0, help="number of reads (0 = until Ctrl+C)")
+    mo.add_argument("--traces", default="1", help="trace numbers, e.g. 1,2,3 (SPA: 1=A 2=B 3=C)")
+    mo.add_argument("--sweep", action="store_true", help="single sweep before each read")
+    mo.add_argument("--xlsx", default=None, help="Excel file (default: monitor_DATE.xlsx)")
 
-    sc = sub.add_parser("screenshot", help="Bildschirmfoto als JPG holen")
+    sc = sub.add_parser("screenshot", help="fetch screenshot as JPG")
     sc.add_argument("file", nargs="?", default="screenshot.jpg")
-    sc.add_argument("--keep", action="store_true", help="JPG auf dem Geraet behalten")
+    sc.add_argument("--keep", action="store_true", help="keep the JPG on the instrument")
 
-    for name, hlp in (("ls", "Dateien auflisten"), ("get", "Datei herunterladen"),
-                      ("put", "Datei hochladen (experimentell)"), ("rm", "Datei loeschen")):
+    for name, hlp in (("ls", "list files"), ("get", "download a file"),
+                      ("put", "upload a file (experimental)"), ("rm", "delete a file")):
         x = sub.add_parser(name, help=hlp)
-        x.add_argument("--usb", action="store_true", help="USB-Stick statt internem Speicher")
+        x.add_argument("--usb", action="store_true", help="USB stick instead of internal memory")
         if name == "ls":
-            x.add_argument("dir", nargs="?", help='Verzeichnis, z.B. "Internal" oder "Internal/usr"')
+            x.add_argument("dir", nargs="?", help='directory, e.g. "Internal" or "Internal/usr"')
         elif name == "get":
             x.add_argument("remote")
             x.add_argument("local", nargs="?")
@@ -931,22 +929,22 @@ def _cli():
             x.add_argument("remote", nargs="?")
         else:
             x.add_argument("remote")
-            x.add_argument("-y", "--yes", action="store_true", help="ohne Rueckfrage")
+            x.add_argument("-y", "--yes", action="store_true", help="do not ask for confirmation")
 
-    st = sub.add_parser("save", help="Messung/Setup auf dem Geraet speichern")
+    st = sub.add_parser("save", help="save measurement/setup on the instrument")
     st.add_argument("what", choices=["trace", "setup"])
-    st.add_argument("name", help="Name ohne Endung")
-    ld = sub.add_parser("load", help="Messung/Setup auf dem Geraet laden")
+    st.add_argument("name", help="name without extension")
+    ld = sub.add_parser("load", help="load measurement/setup on the instrument")
     ld.add_argument("what", choices=["trace", "setup"])
-    ld.add_argument("name", help="Name mit Endung, z.B. test.stp")
+    ld.add_argument("name", help="name with extension, e.g. test.stp")
 
-    cp = sub.add_parser("copyall", help="Alle Dateien intern->USB (oder USB->intern) kopieren")
+    cp = sub.add_parser("copyall", help="copy all files internal->USB (or USB->internal)")
     cp.add_argument("dest", choices=["USB", "INTernal"])
 
-    sub.add_parser("probe", help="Testet, welche Abfragebefehle das Geraet versteht (aendert nichts)")
-    q = sub.add_parser("scpi", help="Beliebigen SCPI-Befehl senden")
+    sub.add_parser("probe", help="test which query commands the instrument understands (changes nothing)")
+    q = sub.add_parser("scpi", help="send any SCPI command")
     q.add_argument("command")
-    sub.add_parser("shell", help="Interaktive SCPI-Konsole")
+    sub.add_parser("shell", help="interactive SCPI console")
 
     a = p.parse_args()
 
@@ -972,27 +970,27 @@ def _cli():
             _out(f, y, a.csv)
             if a.xlsx:
                 write_xlsx(a.xlsx, {f"Tr{a.trace}": (f, y, "")}, {"Instrument": dev.idn(), "Mode": "VNA"})
-                print(f"Excel gespeichert: {a.xlsx}")
+                print(f"Excel saved: {a.xlsx}")
         elif a.cmd == "spa":
             dev.spa_setup(a.start, a.stop, a.center, a.span, a.rbw, a.vbw, a.ref)
             if not a.no_sweep:
                 dev.single_sweep()
             f, y = dev.spa_read(a.trace)
-            _out(f, y, a.csv, ("Frequenz_Hz", "Pegel_dBm"))
+            _out(f, y, a.csv, ("Frequency_Hz", "Level_dBm"))
             if a.xlsx:
                 write_xlsx(a.xlsx, {f"Trace {'ABC'[a.trace - 1]}": (f, y, "dBm")},
                            {"Instrument": dev.idn(), "Mode": "Spectrum"})
-                print(f"Excel gespeichert: {a.xlsx}")
+                print(f"Excel saved: {a.xlsx}")
         elif a.cmd == "monitor":
             path = a.xlsx or f"monitor_{_dt.datetime.now():%Y%m%d_%H%M%S}.xlsx"
             nums = [int(x) for x in a.traces.split(",") if x.strip()]
             m = dev.mode().upper()
             records = []
-            print(f"Modus {m}, Spuren {nums}, alle {a.interval} s. Ende mit Strg+C.")
+            print(f"Mode {m}, traces {nums}, every {a.interval} s. Stop with Ctrl+C.")
             cont = (dev.try_query(":INITiate:CONTinuous?") or "").strip('"')
             if cont in ("0", "OFF") and not a.sweep:
-                print("Hinweis: Geraet steht auf Hold (Continuous aus). Ohne --sweep liefert jede "
-                      "Messung dieselbe Kurve.")
+                print("Note: instrument is on Hold (Continuous off). Without --sweep every read "
+                      "returns the same trace.")
             try:
                 while not a.count or len(records) < a.count:
                     t0 = time.time()
@@ -1005,19 +1003,19 @@ def _cli():
                     print(f"{now:%H:%M:%S}  #{len(records)}  {peaks}")
                     time.sleep(max(0.0, a.interval - (time.time() - t0)))
             except KeyboardInterrupt:
-                print("Gestoppt.")
+                print("Stopped.")
             if records:
                 write_xlsx(path, records[-1][1], {"Instrument": dev.idn(), "Mode": m,
                                                   "Reads": len(records), "Interval [s]": a.interval},
                            records)
-                print(f"{len(records)} Messungen gespeichert in {path}")
+                print(f"{len(records)} reads saved to {path}")
         elif a.cmd == "screenshot":
             path, size = dev.screenshot(a.file, a.keep)
-            print(f"Gespeichert: {path} ({size} Bytes)")
+            print(f"Saved: {path} ({size} bytes)")
         elif a.cmd in ("ls", "get", "put", "rm"):
             dev.set_storage("USB" if a.usb else "INTernal")
             if a.cmd == "ls":
-                d = a.dir or ("USB" if a.usb else "Internal")  # [ANN] Wurzelname fuer USB
+                d = a.dir or ("USB" if a.usb else "Internal")  # [ANN] root name for USB
                 for e in dev.list_dir(d):
                     t = (_dt.datetime.fromtimestamp(e["time"]).strftime("%Y-%m-%d %H:%M")
                          if e["time"] else "")
@@ -1026,34 +1024,34 @@ def _cli():
                     print(f"{name:<44} {t:<16} {size:>10}")
             elif a.cmd == "get":
                 path, size = dev.download(a.remote, a.local)
-                print(f"Gespeichert: {path} ({size} Bytes)")
+                print(f"Saved: {path} ({size} bytes)")
             elif a.cmd == "put":
                 n = dev.upload(a.local, a.remote)
-                print(f"{n} Bytes gesendet. Fehler laut Geraet: {dev.check_errors() or 'keine'}")
+                print(f"{n} bytes sent. Instrument errors: {dev.check_errors() or 'none'}")
             else:
-                if not a.yes and input(f'"{a.remote}" wirklich loeschen? (j/n) ').lower() != "j":
-                    print("Abgebrochen.")
+                if not a.yes and input(f'Really delete "{a.remote}"? (y/n) ').lower() != "y":
+                    print("Cancelled.")
                     return
                 dev.delete(a.remote)
-                print("Geloescht.")
+                print("Deleted.")
         elif a.cmd == "save":
             (dev.save_trace if a.what == "trace" else dev.save_setup)(a.name)
-            print("Gespeichert.")
+            print("Saved.")
         elif a.cmd == "load":
             (dev.load_trace if a.what == "trace" else dev.load_setup)(a.name)
-            print("Geladen.")
+            print("Loaded.")
         elif a.cmd == "copyall":
             dev.copy_all(a.dest)
-            print("Kopiert.")
+            print("Copied.")
         elif a.cmd == "probe":
             for c in PROBE_QUERIES:
                 ans = dev.try_query(c, 3000)
-                shown = "-- keine Antwort --" if ans is None else (ans[:90] + ("..." if len(ans) > 90 else ""))
+                shown = "-- no reply --" if ans is None else (ans[:90] + ("..." if len(ans) > 90 else ""))
                 print(f"{c:<40} {shown}")
         elif a.cmd == "scpi":
             _run_scpi(dev, a.command)
         elif a.cmd == "shell":
-            print("SCPI-Konsole. Befehle mit '?' werden abgefragt. Ende mit 'exit'.")
+            print("SCPI console. Commands containing '?' are queried. Quit with 'exit'.")
             print(dev.idn())
             while True:
                 try:
@@ -1066,7 +1064,7 @@ def _cli():
                     try:
                         _run_scpi(dev, c)
                     except Exception as exc:
-                        print("Fehler:", exc)
+                        print("Error:", exc)
 
 
 PROBE_QUERIES = [
@@ -1090,18 +1088,18 @@ def _run_scpi(dev, c):
         dev.write(c)
         errs = dev.check_errors()
         if errs:
-            print("Geraetefehler:", errs)
+            print("Instrument error:", errs)
 
 
-def _out(f, y, path, header=("Frequenz_Hz", "Wert")):
+def _out(f, y, path, header=("Frequency_Hz", "Value")):
     if path:
         write_csv(path, f, y, header)
-        print(f"{len(y)} Punkte gespeichert in {path}")
+        print(f"{len(y)} points saved to {path}")
     else:
         for fr, v in list(zip(f, y))[:10]:
             print(f"{fr:>14.0f}  {v}")
         if len(y) > 10:
-            print(f"... ({len(y)} Punkte, mit --csv speichern)")
+            print(f"... ({len(y)} points, save with --csv)")
 
 
 if __name__ == "__main__":

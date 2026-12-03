@@ -1,7 +1,7 @@
 # Anritsu MS2036C – Remote Control with Python (Guide)
 
 Program: `m2036c.py` (tested on the instrument) and user interface `m2036c_gui.py`
-VISA address: `USB0::0x0B5B::0xFFF9::SERIENNUMMER::0::INSTR`
+VISA address: `USB0::0x0B5B::0xFFF9::SERIALNUMBER::0::INSTR`
 
 > **Adjust this:** The address contains the instrument's serial number. Run `python m2036c.py list` to show your own address and enter it as `DEFAULT_ADDRESS` in `m2036c.py`, or pass `--addr "USB0::…"` on every call. In the user interface, "Search" finds the instrument.
 

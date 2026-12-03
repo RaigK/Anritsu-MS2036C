@@ -1,7 +1,7 @@
 # Anritsu M2036C – Fernsteuerung mit Python (Kurzanleitung)
 
 Programm: `m2036c.py` (Version 0.3, am Gerät getestet) und Oberfläche `m2036c_gui.py`
-VISA-Adresse: `USB0::0x0B5B::0xFFF9::SERIENNUMMER::0::INSTR`
+VISA-Adresse: `USB0::0x0B5B::0xFFF9::SERIALNUMBER::0::INSTR`
 
 > **Anpassen:** Die Adresse enthält die Seriennummer des Geräts. Mit `python m2036c.py list` die eigene Adresse anzeigen und in `m2036c.py` bei `DEFAULT_ADDRESS` eintragen, oder bei jedem Aufruf `--addr "USB0::…"` angeben. In der Oberfläche findet „Search“ das Gerät.
 
